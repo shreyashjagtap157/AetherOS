@@ -2562,6 +2562,12 @@ pub extern "C" fn start() -> ! {
         }
     }
 
+    csrw_stvec(trap_entry as *const () as usize as u64);
+    csrs_sie(SIE_STIE);
+    csrs_sstatus(SSTATUS_SIE);
+    sbi_console_write(b"stvec+sie+sstatus set\n");
+    sbi_console_write(b"hello from kernel\n");
+
     // Initialize Sv39 virtual memory: identity-map kernel RAM (0x8000_0000..0x8800_0000
     // in 2 MiB megapages) and MMIO (CLINT, PLIC, VirtIO/UART) and activate satp.
     unsafe {
@@ -2580,6 +2586,7 @@ pub extern "C" fn start() -> ! {
             if ok {
                 let satp = mmu::make_satp(0, root);
                 mmu::activate_satp(satp);
+                sbi_console_write(b"sv39 satp active\n");
             }
         }
     }
@@ -2589,12 +2596,6 @@ pub extern "C" fn start() -> ! {
         let plic = plic::Plic::new(plic::PLIC_BASE_DEFAULT);
         plic.set_threshold(1, 0);
     }
-
-    csrw_stvec(trap_entry as *const () as usize as u64);
-    csrs_sie(SIE_STIE);
-    csrs_sstatus(SSTATUS_SIE);
-    sbi_console_write(b"stvec+sie+sstatus set\n");
-    sbi_console_write(b"hello from kernel\n");
 
     // ---------------------------------------------------------------------------
     // Update/Recovery initialization: A/B partition OTA demo
