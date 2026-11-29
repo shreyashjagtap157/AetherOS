@@ -11,6 +11,7 @@ aether-sv39-mmu = { path = "../aether-sv39-mmu" }
 aether-crypto = { path = "../aether-crypto" }
 aether-runtime-abi = { path = "../aether-runtime-abi" }
 aether-watchdog = { path = "../aether-watchdog" }
+aether-virtio-drivers = { path = "../aether-virtio-drivers" }
 
 [profile.release]
 opt-level = "s"
