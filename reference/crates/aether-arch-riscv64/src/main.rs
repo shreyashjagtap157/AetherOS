@@ -2582,6 +2582,7 @@ pub extern "C" fn start() -> ! {
             }
             ok &= mmu::map_megapage(root, 0x0200_0000, 0x0200_0000, mmio_flags); // CLINT
             ok &= mmu::map_megapage(root, 0x0c00_0000, 0x0c00_0000, mmio_flags); // PLIC
+            ok &= mmu::map_megapage(root, 0x0c20_0000, 0x0c20_0000, mmio_flags); // PLIC contexts
             ok &= mmu::map_megapage(root, 0x1000_0000, 0x1000_0000, mmio_flags); // UART + VirtIO
             if ok {
                 let satp = mmu::make_satp(0, root);
