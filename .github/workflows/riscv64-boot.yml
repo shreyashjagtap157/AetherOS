@@ -2,7 +2,7 @@ name: RISC-V64 Boot Qualification
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'kilo/*']
   pull_request:
     branches: [main]
 
