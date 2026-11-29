@@ -117,6 +117,38 @@ pub const EV_KEY: u16 = 0x01;
 pub const EV_REL: u16 = 0x02;
 pub const EV_ABS: u16 = 0x03;
 
+/// VirtIO-Sound controlq request types (VirtIO 1.2 Section 5.14.6).
+#[repr(u32)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SndCmdType {
+    PcmSetParams = 0x0101,
+    PcmPrepare = 0x0102,
+    PcmStart = 0x0104,
+    PcmStop = 0x0105,
+}
+
+/// VirtIO-Sound PCM stream parameters.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct SndPcmSetParams {
+    pub code: u32,
+    pub stream_id: u32,
+    pub buffer_bytes: u32,
+    pub period_bytes: u32,
+    pub features: u32,
+    pub channels: u8,
+    pub format: u8,
+    pub rate: u8,
+    pub padding: u8,
+}
+
+/// VirtIO-Sound PCM transfer header (txq/rxq).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct SndPcmXfer {
+    pub stream_id: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +162,8 @@ mod tests {
         assert_eq!(size_of::<GpuTransferToHost2d>(), 56);
         assert_eq!(size_of::<GpuResourceFlush>(), 48);
         assert_eq!(size_of::<VirtioInputEvent>(), 8);
+        assert_eq!(size_of::<SndPcmSetParams>(), 24);
+        assert_eq!(size_of::<SndPcmXfer>(), 4);
     }
 
     #[test]
