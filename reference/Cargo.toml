@@ -58,6 +58,7 @@ members = [
     "crates/aether-pkg",
     "crates/aether-smp",
     "crates/aether-power",
+    "crates/aether-sdk",
 ]
 resolver = "3"
 

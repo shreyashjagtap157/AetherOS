@@ -451,6 +451,17 @@
     },
     {
       "type": "library",
+      "name": "aether-sdk",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b92c004b795c8d14fbf3f807bb09454ea804ddd41a6acda92c3790c2a8cb3096"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "aether-shell-model",
       "version": "0.1.0",
       "hashes": [
@@ -610,7 +621,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9fa0ed43ef108ca87e10a68f41d5ee57f1e42cc1fba70b99749a9aafc82e674"
+          "content": "1474f75878339b8dba271e7903ac07fbc6bdabed9e4868a1c36a5acb94c1114d"
         }
       ]
     },
