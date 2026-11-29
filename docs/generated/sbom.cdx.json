@@ -385,6 +385,17 @@
     },
     {
       "type": "library",
+      "name": "aether-power",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "42d01b0fff7e4029a0cf7fbaaf1d39f7e3f029745398d076e76eff26fccd6162"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "aether-replay-model",
       "version": "0.1.0",
       "hashes": [
@@ -446,6 +457,17 @@
         {
           "alg": "SHA-256",
           "content": "db78f7e13053c267c6e00196977393683e70ddad116113aca13a55baaf03ad1f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-smp",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6585c1be8fd1ce8acf7301988431b6b9e8ccc725655d1162cd6ef34ff0253d69"
         }
       ]
     },

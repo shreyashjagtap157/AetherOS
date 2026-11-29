@@ -56,6 +56,8 @@ members = [
     "crates/aether-runtime-abi",
     "crates/aether-watchdog",
     "crates/aether-pkg",
+    "crates/aether-smp",
+    "crates/aether-power",
 ]
 resolver = "3"
 
