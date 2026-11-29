@@ -253,6 +253,17 @@
     },
     {
       "type": "library",
+      "name": "aether-fuzz",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "af207a3f86a2ee29ce474ce492a823f7e2489c23e8e224c48faf357a403d8ccc"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "aether-hal",
       "version": "0.1.0",
       "hashes": [
@@ -457,6 +468,17 @@
         {
           "alg": "SHA-256",
           "content": "b92c004b795c8d14fbf3f807bb09454ea804ddd41a6acda92c3790c2a8cb3096"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-settings",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a0cdef26ccc06ff14e180f474cfc0a68a1426e3a88bb696117289e1d198ff56"
         }
       ]
     },

@@ -204,6 +204,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-fuzz"
+version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+ "aether-runtime-abi",
+ "aether-sv39-mmu",
+]
+
+[[package]]
 name = "aether-hal"
 version = "0.1.0"
 
@@ -341,6 +350,10 @@ version = "0.1.0"
 dependencies = [
  "aether-runtime-abi",
 ]
+
+[[package]]
+name = "aether-settings"
+version = "0.1.0"
 
 [[package]]
 name = "aether-shell-model"
