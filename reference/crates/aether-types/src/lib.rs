@@ -286,6 +286,8 @@ pub enum CapError {
     DomainBound,
     /// Table cannot represent another entry.
     Exhausted,
+    /// Import of a canonical serialized capability record failed (RFC-0043.6).
+    ImportFailed,
 }
 
 #[cfg(test)]

@@ -6,6 +6,12 @@ license = "Apache-2.0 OR MIT"
 rust-version = "1.85"
 publish = false
 
+[dependencies]
+aether-sv39-mmu = { path = "../aether-sv39-mmu" }
+aether-crypto = { path = "../aether-crypto" }
+aether-runtime-abi = { path = "../aether-runtime-abi" }
+aether-watchdog = { path = "../aether-watchdog" }
+
 [profile.release]
 opt-level = "s"
 debug = false

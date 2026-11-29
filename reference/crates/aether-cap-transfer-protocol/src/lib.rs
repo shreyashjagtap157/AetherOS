@@ -119,6 +119,11 @@ pub fn transfer(
         return Err(TransferError::SealInvalid);
     }
 
+    // Sender must not already be invalidated (RFC-0038.1).
+    if held.invalidated {
+        return Err(TransferError::AlreadyInvalidated);
+    }
+
     // RFC-0037.14: token must not be expired.
     if is_expired(&held.token, now_ns) {
         return Err(TransferError::Expired);
@@ -306,7 +311,7 @@ impl TransferProtocol {
 mod tests {
     use super::*;
     use aether_cap_token::{
-        CapType, RIGHT_EXECUTE, RIGHT_READ, RIGHT_WRITE,
+        CAPF_REVOCABLE, CapType, RIGHT_READ, RIGHT_WRITE,
     };
 
     fn make_token(rights: u8, flags: u8, derived: u32) -> CapabilityToken {
@@ -330,7 +335,7 @@ mod tests {
 
     #[test]
     fn copy_transfer_sender_retains() {
-        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_WRITE, 0);
+        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_WRITE | RIGHT_TRANSFER, 0);
         let outcome = transfer(
             &mut proto,
             handle,
@@ -349,12 +354,12 @@ mod tests {
         assert!(installed.flags() & CAPF_BOUND != 0);
         assert_eq!(installed.target_domain_index(), 2);
         // Same rights as sender.
-        assert_eq!(installed.rights(), RIGHT_READ | RIGHT_WRITE);
+        assert_eq!(installed.rights(), RIGHT_READ | RIGHT_WRITE | RIGHT_TRANSFER);
     }
 
     #[test]
     fn move_transfer_invalidates_sender() {
-        let (mut proto, handle) = proto_with_token(RIGHT_READ, 0);
+        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, 0);
         let outcome = transfer(
             &mut proto,
             handle,
@@ -371,7 +376,7 @@ mod tests {
 
     #[test]
     fn derive_copy_narrows_rights() {
-        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_WRITE, 0);
+        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_WRITE | RIGHT_TRANSFER, 0);
         let outcome = transfer(
             &mut proto,
             handle,
@@ -392,7 +397,7 @@ mod tests {
 
     #[test]
     fn derive_copy_rejects_widening() {
-        let (mut proto, handle) = proto_with_token(RIGHT_READ, 0);
+        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, 0);
         let err = transfer(
             &mut proto,
             handle,
@@ -407,12 +412,12 @@ mod tests {
 
     #[test]
     fn derive_copy_rejects_equal_rights() {
-        let (mut proto, handle) = proto_with_token(RIGHT_READ, 0);
+        let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, 0);
         let err = transfer(
             &mut proto,
             handle,
             TransferType::DeriveCopy,
-            Some(RIGHT_READ),
+            Some(RIGHT_READ | RIGHT_TRANSFER),
             4,
             false,
             1_000,
@@ -456,7 +461,7 @@ mod tests {
     #[test]
     fn revoked_token_cannot_be_transferred() {
         let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, CAPF_REVOCABLE);
-        proto.revoke_token(handle).unwrap();
+        revoke_token(&mut proto, handle).unwrap();
         let err = transfer(&mut proto, handle, TransferType::Copy, None, 2, false, 1_000);
         assert_eq!(err, Err(TransferError::Revoked));
     }

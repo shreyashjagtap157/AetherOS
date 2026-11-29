@@ -1,0 +1,618 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "operating-system",
+      "name": "AetherOS"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "aether-address-space-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5469128618351cdd38790d053a6780314ddcc994934181dd73efc8ebecef714a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-allocator-hierarchy",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ddca27137ace9fa70edb800daee259bba3b73a9dee67727929aca79bd9a574cc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-arch-aarch64",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "93defc4cc58551d0c2b6e4256e4329fa42a897ca9697ad1c6990554032d21a0e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-arch-x86_64",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2496384ebc85da45b9844fa3f4778ed9cfadeaf48c470226aa1579ccf3c99770"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-audit-log",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6bdce68f835e02530de9f39792a900f3057865a83ba8e8873bb0d9757b2a5c6c"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cap-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2ed02ae2851bfee4c60b9a98b0483ac97287525a7a7355d40c1244c2a6bf707a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cap-revocation-protocol",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ab7bd7364064bd6f6b6c647a5cbdc524b2f07e43c366819a1cb416c0edcb9acd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cap-rights-algebra",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "30c10e2a5883f863458bcda5abae07749d0890a9e2302bf9bb665ef1ed2586d7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cap-token",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6a05bfff51876c443257ee3c67d7a4403913100e60c8bc64cfb213563fda5b1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cap-transfer-protocol",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "01a57f6d603393edba7eb1afde90faabf445b3e6559640352daace79572c81ac"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-capability-transfer",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ba9a495c0102ca4e184a2eb805da3fb5c026e91da636d3a203923cf6a95938c"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-capspace",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "59531572884e5a5576a90026960e88699a8548ad15a96bfbb10d00ae79e19c50"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-comp-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "36091c5cad609c7f331aa34d66a204c61f0800e459b2ebf9d7844f603ce4406f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-compositor",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "15ec587f956a92f94d02417f31663bc4025e74b0d455434546aea5a2a3108346"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-crypto",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "688bb7322039f92f861e9313198dee5147b019756562ae8ea92b6b952a5d9013"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-cts-runner",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3688bf6316bea76d8b9523a01be4b5df621e3923130cbaa90f90f75c87825ac0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-diagnostic-query",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e3b1a0037738f686ceb6707efd9a02031fc04bfafc5fd2ddfc4b8f5ff8973ad3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-dispatch-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eb5ab8e510c294d44299b8ae7de6e5d5f7e3f90718ff80e435c6d13273b11e64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-driver-framework",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0e734cd5f423d2e80025a24061aacdb814e3a6da37829cda27d75e50f3284b9a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-endpoint-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5ea66b6ac44b08b70f806d84bf8c8c7896b213bdb3a5c1acc16684deb8d2c9eb"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-event-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98baa046da9a3dea7a9370f72c0f6792ef5299eaa3667522adbb185439824d46"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-exec-domain-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "79383ea5d374f43d61249366823806ec755ea79709fb3fcc2913f2eeab743742"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-hal",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5c39ea4ad2b5038186918aa27d71ab186d808e083d8d30d1a19903a549baa7dd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-installer",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "55a31dbf78aff2c030f65191ff3561b2f747bf274afd7ad7f5888ce38628b684"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-integrity-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bffcd24dd1f7a52a0462316aa92fb17210a813f8178141085033e1168cb52ccd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-interrupt-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d7485c56e3d2b50a46973be4877cbe7453db2d298f56c5d06c8445c7cb8eea96"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-kv-projection",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0386d0faba317295d1c7cf6f959f2085315f69d9146fbd71a52fda673701e53b"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-lifecycle-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bbf5f40e8261950380533fd70e8546a0ab4b5743d88ab5ce205d98ad057c50d9"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-mediation-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3ddfeebb1f5f3263498df72378fa92440ea3a4e0464e5f2850c7a211a4eec3b2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-message-format",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e07a3acfc32efaba16210246a5c78dd0f2e603e5e60d141cc6e3fbf5ac6adfab"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-obj-projection",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "786bf24740fe9bc45ab87dd9f9bc8ac41082f72e42a737aa8185758b01cd5ee5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-object-identity",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9b36a4b4fa9d66a8788b726c1c8d96424a9ed1a48f65308a75fb0d57cefbff41"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-pkg",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "da691ed5ed0f32f92a3ec6c4abe31f10c243632e2fbcfd886394cc050621c9f3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-posix-projection",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a7a3324594c0e73f38e9496170712c3f2e68ab76708e0dd8bc5b166fb23b738a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-replay-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cdf7c5175400f8b599e673754a0d39878396fb706612c611d908fa1b6658fa71"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-routing-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f87a0e51ff0b97fec23cde64feba88bad01b8ce25a7c837dce7cdfd6b56098c"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-runtime-abi",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8a124b7f3e152c4bcf23e8102a1b94b79f841862953ff31b8d54e9c9f4cd0430"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-runtime-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "177e6ead0043a2a97d18946e15f8516ca4226a6de74ddc06742060f5a54efe5e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-sched-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "36d60a9b9378eda81b879a4ad10308c31a6ec347b124231a12f88401c44748c7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-shell-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db78f7e13053c267c6e00196977393683e70ddad116113aca13a55baaf03ad1f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-state-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "df0ce25f3632324a55e6e71c2d3fec06a872af77fcec5511fade648d6f7b7b6f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-storage-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b77ee70c9216825334ad85f6c1c3ebe6097abe678979fe3f54ca6d7398181365"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-storage-provider",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ff4ab1c770dd177dee9d60457abe3390e359bc56e95bebd89708cdb1fef25de2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-stream-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6d2f5c9af23c7d24f2132bf6bc5792235f2bc1454a12a151e79ea782fcb2c35a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-sv39-mmu",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1b3eeaf784e28bb08c7de47680de33db84310467a2d7a0a08e46c85358e91808"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-sync-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "02858344375909fbe2c05529c3cfc7de12c55fe9857815406204f45b6bfeda4a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-time-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7ee1aea8c4eecafcba23c4e4a829bb80c38f6d083328b58f2c6ab89ca2378ac4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-trace-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "959cb3cfd32961e2966e29125afc8cb239f5ff9af4a452650ccace5ccb2f2752"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-transaction-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9d36bb0127b3fcf2019223f27444e361fd14eeaec8bd424046f038f977b88fa8"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-types",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bfe43c9511641834883eea1b53df913d4181496aaab63160e7d49cb9bf9ce83f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-update-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "817264f8e0ef16c6ba42b84b0b3e7c525064a8073c4779ab9112680da77279cd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-verif-model",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0c4f5d9df45b4273289b861287e1230d0c670478cd14788d6bacc57b15823b5f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-virtio-drivers",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e9fa0ed43ef108ca87e10a68f41d5ee57f1e42cc1fba70b99749a9aafc82e674"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-virtio-net-test",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8056e6e901467e19d943b6db7538fb7e289ed62c7026513664400a140c9c2782"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-watchdog",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2af7fe799098addbf453eb2fb9c4decb13e3b8b63f6e4c650a04d851ee297b98"
+        }
+      ]
+    }
+  ]
+}

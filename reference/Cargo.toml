@@ -45,6 +45,17 @@ members = [
     "crates/aether-update-model",
     "crates/aether-comp-model",
     "crates/aether-virtio-net-test",
+    "crates/aether-sv39-mmu",
+    "crates/aether-compositor",
+    "crates/aether-hal",
+    "crates/aether-installer",
+    "crates/aether-crypto",
+    "crates/aether-virtio-drivers",
+    "crates/aether-arch-x86_64",
+    "crates/aether-arch-aarch64",
+    "crates/aether-runtime-abi",
+    "crates/aether-watchdog",
+    "crates/aether-pkg",
 ]
 resolver = "3"
 

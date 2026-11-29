@@ -5,3 +5,25 @@ version = 4
 [[package]]
 name = "aether-arch-riscv64"
 version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+ "aether-runtime-abi",
+ "aether-sv39-mmu",
+ "aether-watchdog",
+]
+
+[[package]]
+name = "aether-crypto"
+version = "0.1.0"
+
+[[package]]
+name = "aether-runtime-abi"
+version = "0.1.0"
+
+[[package]]
+name = "aether-sv39-mmu"
+version = "0.1.0"
+
+[[package]]
+name = "aether-watchdog"
+version = "0.1.0"

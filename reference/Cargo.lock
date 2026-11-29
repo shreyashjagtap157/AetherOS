@@ -19,6 +19,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-arch-aarch64"
+version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+ "aether-hal",
+]
+
+[[package]]
+name = "aether-arch-x86_64"
+version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+ "aether-hal",
+]
+
+[[package]]
 name = "aether-audit-log"
 version = "0.1.0"
 dependencies = [
@@ -79,6 +95,14 @@ version = "0.1.0"
 dependencies = [
  "aether-types",
 ]
+
+[[package]]
+name = "aether-compositor"
+version = "0.1.0"
+
+[[package]]
+name = "aether-crypto"
+version = "0.1.0"
 
 [[package]]
 name = "aether-cts-runner"
@@ -180,6 +204,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-hal"
+version = "0.1.0"
+
+[[package]]
+name = "aether-installer"
+version = "0.1.0"
+
+[[package]]
 name = "aether-integrity-model"
 version = "0.1.0"
 dependencies = [
@@ -250,6 +282,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-pkg"
+version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+]
+
+[[package]]
 name = "aether-posix-projection"
 version = "0.1.0"
 dependencies = [
@@ -276,6 +315,10 @@ dependencies = [
  "aether-message-format",
  "aether-types",
 ]
+
+[[package]]
+name = "aether-runtime-abi"
+version = "0.1.0"
 
 [[package]]
 name = "aether-runtime-model"
@@ -325,6 +368,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-sv39-mmu"
+version = "0.1.0"
+
+[[package]]
 name = "aether-sync-model"
 version = "0.1.0"
 dependencies = [
@@ -372,7 +419,15 @@ name = "aether-verif-model"
 version = "0.1.0"
 
 [[package]]
+name = "aether-virtio-drivers"
+version = "0.1.0"
+
+[[package]]
 name = "aether-virtio-net-test"
+version = "0.1.0"
+
+[[package]]
+name = "aether-watchdog"
 version = "0.1.0"
 
 [[package]]

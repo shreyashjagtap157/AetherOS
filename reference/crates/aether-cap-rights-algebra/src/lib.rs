@@ -475,6 +475,7 @@ mod tests {
         let derived = derive(
             &parent,
             CapabilityId(7),
+            CapabilityId(8),
             DeriveParams {
                 rights: Rights::Read,
                 bounds: sample_bounds(),
@@ -497,6 +498,7 @@ mod tests {
         let err = derive(
             &read_parent,
             CapabilityId(7),
+            CapabilityId(8),
             DeriveParams {
                 rights: Rights::Write, // Write ≰ Read
                 bounds: sample_bounds(),

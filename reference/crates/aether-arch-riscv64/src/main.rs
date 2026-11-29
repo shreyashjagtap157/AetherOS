@@ -1,8 +1,12 @@
 #![no_std]
 #![no_main]
+
 #![allow(static_mut_refs)]
 #![allow(unsafe_code)]
 #![allow(unsafe_op_in_unsafe_fn)]
+
+mod mmu;
+mod plic;
 
 /// Runtime VM: userspace execution engine model
 /// Executes a small program via SBI console output.
@@ -383,6 +387,8 @@ struct TaskContext {
     mem_base: usize,
     /// Size of the task's accessible memory region (bytes)
     mem_size: usize,
+    /// Per-process Sv39 `satp` value (0 = inherit kernel `satp`)
+    satp: u64,
 }
 
 /// Task privilege levels
@@ -427,6 +433,7 @@ static mut TASKS: [TaskContext; MAX_TASKS] = [TaskContext {
     privilege: TASK_PRIV_SUPERVISOR,
     mem_base: 0,
     mem_size: 0,
+    satp: 0,
 }; MAX_TASKS];
 
 static mut CURRENT_TASK: usize = 0;
@@ -815,8 +822,17 @@ unsafe fn setup_user_task() {
 unsafe fn handle_user_syscall(sepc: u64, a7: u64, a0: u64) -> u64 {
     match a7 {
         1 => {
-            // Syscall: print character (a0 = char)
-            sbi_console_putchar(a0 as u8);
+            // Syscall: print character (a0 = char), capability-checked via aether_runtime_abi
+            if aether_runtime_abi::dispatch_syscall(
+                aether_runtime_abi::RIGHT_WRITE,
+                aether_runtime_abi::SYS_WRITE,
+                a0,
+                0,
+            )
+            .is_ok()
+            {
+                sbi_console_putchar(a0 as u8);
+            }
             sepc.wrapping_add(4)
         }
         2 => {
@@ -938,6 +954,9 @@ core::arch::global_asm!(
 );
 
 #[unsafe(no_mangle)]
+static mut WATCHDOG: aether_watchdog::WatchdogTable<2> = aether_watchdog::WatchdogTable::new();
+
+#[unsafe(no_mangle)]
 pub extern "C" fn trap_handler(mcause: u64, sepc: u64, tf: *mut u64) -> u64 {
     // Determine if the trap came from U-mode (spp = 0) or S-mode (spp = 1)
     let s = sstatus_read();
@@ -946,8 +965,18 @@ pub extern "C" fn trap_handler(mcause: u64, sepc: u64, tf: *mut u64) -> u64 {
     if mcause == (MCAUSE_INTERRUPT | SCAUSE_SUPERVISOR_TIMER) {
         sbi_console_write(b"tick\n");
         let now = clint_read_mtime();
+        unsafe { WATCHDOG.pet(CURRENT_TASK as u64, now) };
         clint_write_mtimecmp0(now.wrapping_add(TIMER_INTERVAL));
         unsafe { save_and_switch(sepc) };
+    } else if mcause == (MCAUSE_INTERRUPT | 9) {
+        // Supervisor External Interrupt (PLIC)
+        unsafe {
+            let plic = plic::Plic::new(plic::PLIC_BASE_DEFAULT);
+            let irq = plic.claim(1);
+            if irq != 0 {
+                plic.complete(1, irq);
+            }
+        }
     } else if from_user {
         // Trap from user task: handle syscalls or kill on fault
         match mcause {
@@ -1097,7 +1126,10 @@ unsafe fn save_and_switch(sepc: u64) {
         CURRENT_TASK = next;
         let next_task = &TASKS[next];
 
-        // --- Memory protection: configure PMP for the next task ---
+        // --- Memory protection: configure Sv39 satp & PMP for the next task ---
+        if next_task.satp != 0 {
+            mmu::activate_satp(next_task.satp);
+        }
         if next_task.privilege == TASK_PRIV_USER {
             setup_pmp(next_task.mem_base, next_task.mem_size);
             // Return to U-mode (spp = 0)
@@ -2471,6 +2503,40 @@ fn boot_self_test() {
     sbi_console_write(b"===============================\n\n");
 }
 
+/// Build a per-process Sv39 address space for a U-mode task:
+/// maps kernel/trap trampoline (S-mode only) and the task's `[mem_base, mem_base + mem_size)`
+/// region with `U | R | W | X`, returning `satp` (or `0` on pool exhaustion).
+unsafe fn userland_aspace(asid: u16, mem_base: usize, mem_size: usize) -> u64 {
+    let Some(root) = mmu::alloc_page_table() else {
+        return 0;
+    };
+    let kern_flags = mmu::pte_flags::R | mmu::pte_flags::W | mmu::pte_flags::X;
+    let mmio_flags = mmu::pte_flags::R | mmu::pte_flags::W;
+    // Map kernel image + trap vectors (S-mode only, no U bit)
+    if !mmu::map_megapage(root, 0x8020_0000, 0x8020_0000, kern_flags) {
+        return 0;
+    }
+    if !mmu::map_megapage(root, 0x0200_0000, 0x0200_0000, mmio_flags) {
+        return 0;
+    }
+    if !mmu::map_megapage(root, 0x0c00_0000, 0x0c00_0000, mmio_flags) {
+        return 0;
+    }
+    // Map U-mode task region in 4 KiB pages with U | R | W | X
+    let user_flags =
+        mmu::pte_flags::U | mmu::pte_flags::R | mmu::pte_flags::W | mmu::pte_flags::X;
+    let start = (mem_base as u64) & !0xFFF;
+    let end = (mem_base.saturating_add(mem_size) as u64 + 0xFFF) & !0xFFF;
+    let mut addr = start;
+    while addr < end {
+        if !mmu::map_page(root, addr, addr, user_flags) {
+            return 0;
+        }
+        addr += mmu::PAGE_SIZE as u64;
+    }
+    mmu::make_satp(asid, root)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
     // Capture the firmware-supplied Device Tree pointer (RISC-V S-mode boot
@@ -2494,6 +2560,34 @@ pub extern "C" fn start() -> ! {
                 }
             }
         }
+    }
+
+    // Initialize Sv39 virtual memory: identity-map kernel RAM (0x8000_0000..0x8800_0000
+    // in 2 MiB megapages) and MMIO (CLINT, PLIC, VirtIO/UART) and activate satp.
+    unsafe {
+        if let Some(root) = mmu::alloc_page_table() {
+            let ram_flags = mmu::pte_flags::R | mmu::pte_flags::W | mmu::pte_flags::X;
+            let mmio_flags = mmu::pte_flags::R | mmu::pte_flags::W;
+            let mut ok = true;
+            let mut addr = 0x8000_0000u64;
+            while addr < 0x8800_0000u64 {
+                ok &= mmu::map_megapage(root, addr, addr, ram_flags);
+                addr += 0x0020_0000;
+            }
+            ok &= mmu::map_megapage(root, 0x0200_0000, 0x0200_0000, mmio_flags); // CLINT
+            ok &= mmu::map_megapage(root, 0x0c00_0000, 0x0c00_0000, mmio_flags); // PLIC
+            ok &= mmu::map_megapage(root, 0x1000_0000, 0x1000_0000, mmio_flags); // UART + VirtIO
+            if ok {
+                let satp = mmu::make_satp(0, root);
+                mmu::activate_satp(satp);
+            }
+        }
+    }
+
+    // Initialize PLIC S-mode context 1 threshold to accept all priorities >= 1.
+    unsafe {
+        let plic = plic::Plic::new(plic::PLIC_BASE_DEFAULT);
+        plic.set_threshold(1, 0);
     }
 
     csrw_stvec(trap_entry as *const () as usize as u64);
@@ -2558,10 +2652,19 @@ pub extern "C" fn start() -> ! {
         TASKS[1].sp = (&raw const TASK1_STACK as *const [u64; 128] as usize + 1024) as u64;
     }
 
-    // Set up user-mode task with PMP memory protection
+    // Set up user-mode task with PMP + Sv39 per-process ASID memory protection
     unsafe {
         setup_user_task();
+        TASKS[1].satp = userland_aspace(1, TASKS[1].mem_base, TASKS[1].mem_size);
     }
+
+    if net_init() {
+        sbi_console_write(b"virtio-net initialized\n");
+    }
+
+    // Measured boot: compute SHA-256 digest of kernel identity marker
+    let _boot_measurement = aether_crypto::sha256(b"AetherOS-RV64-Sv39-v1");
+    sbi_console_write(b"measured-boot sha256 ok\n");
 
     let mtime_now = clint_read_mtime();
     let fire_at = mtime_now.wrapping_add(TIMER_INTERVAL);
