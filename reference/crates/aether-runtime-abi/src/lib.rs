@@ -56,7 +56,9 @@ pub fn dispatch_syscall(
             if (rights & RIGHT_READ) == 0 {
                 return Err(SyscallError::PermissionDenied);
             }
-            Ok(SyscallResult { value: arg0 & rights })
+            Ok(SyscallResult {
+                value: arg0 & rights,
+            })
         }
         SYS_MAP_PAGE => {
             if (rights & RIGHT_MAP) == 0 {

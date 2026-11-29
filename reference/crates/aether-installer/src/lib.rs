@@ -41,10 +41,26 @@ pub fn plan_ab_layout(total_sectors: u64) -> Option<Vec<PartitionPlan>> {
     let user_start = 2048 + efi_sectors + sys_sectors * 2;
     let user_sectors = total_sectors - user_start;
     Some(vec![
-        PartitionPlan { role: PartitionRole::EfiSystem, start_lba: 2048, sector_count: efi_sectors },
-        PartitionPlan { role: PartitionRole::SystemA, start_lba: 2048 + efi_sectors, sector_count: sys_sectors },
-        PartitionPlan { role: PartitionRole::SystemB, start_lba: 2048 + efi_sectors + sys_sectors, sector_count: sys_sectors },
-        PartitionPlan { role: PartitionRole::UserState, start_lba: user_start, sector_count: user_sectors },
+        PartitionPlan {
+            role: PartitionRole::EfiSystem,
+            start_lba: 2048,
+            sector_count: efi_sectors,
+        },
+        PartitionPlan {
+            role: PartitionRole::SystemA,
+            start_lba: 2048 + efi_sectors,
+            sector_count: sys_sectors,
+        },
+        PartitionPlan {
+            role: PartitionRole::SystemB,
+            start_lba: 2048 + efi_sectors + sys_sectors,
+            sector_count: sys_sectors,
+        },
+        PartitionPlan {
+            role: PartitionRole::UserState,
+            start_lba: user_start,
+            sector_count: user_sectors,
+        },
     ])
 }
 
@@ -52,7 +68,9 @@ pub fn plan_ab_layout(total_sectors: u64) -> Option<Vec<PartitionPlan>> {
 pub fn install_to_image(image: &mut [u8], payload: &[u8]) -> Option<InstallReport> {
     let total_sectors = (image.len() / 512) as u64;
     let partitions = plan_ab_layout(total_sectors)?;
-    let sys_a = partitions.iter().find(|p| p.role == PartitionRole::SystemA)?;
+    let sys_a = partitions
+        .iter()
+        .find(|p| p.role == PartitionRole::SystemA)?;
     let offset = (sys_a.start_lba as usize) * 512;
     let max_bytes = (sys_a.sector_count as usize) * 512;
     if payload.len() > max_bytes || offset + payload.len() > image.len() {

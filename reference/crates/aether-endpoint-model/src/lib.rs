@@ -293,7 +293,10 @@ impl EndpointRegistry {
 
     /// Looks up endpoint metadata by id (RFC-0025.3 `QUERY`).
     pub fn metadata(&self, id: EndpointId) -> Option<&EndpointMetadata> {
-        self.endpoints.iter().find(|e| e.id == id && !e.closed).map(|e| &e.metadata)
+        self.endpoints
+            .iter()
+            .find(|e| e.id == id && !e.closed)
+            .map(|e| &e.metadata)
     }
 
     /// Closes an endpoint (RFC-0025.10). Close is deferred until the queue is

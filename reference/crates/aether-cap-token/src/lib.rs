@@ -225,8 +225,8 @@ impl CapabilityToken {
     #[must_use]
     pub fn creation_timestamp_ns(self) -> u64 {
         u64::from_be_bytes([
-            self.0[8], self.0[9], self.0[10], self.0[11],
-            self.0[12], self.0[13], self.0[14], self.0[15],
+            self.0[8], self.0[9], self.0[10], self.0[11], self.0[12], self.0[13], self.0[14],
+            self.0[15],
         ])
     }
 
@@ -234,8 +234,8 @@ impl CapabilityToken {
     #[must_use]
     pub fn expires_at_ns(self) -> u64 {
         u64::from_be_bytes([
-            self.0[16], self.0[17], self.0[18], self.0[19],
-            self.0[20], self.0[21], self.0[22], self.0[23],
+            self.0[16], self.0[17], self.0[18], self.0[19], self.0[20], self.0[21], self.0[22],
+            self.0[23],
         ])
     }
 
@@ -250,9 +250,7 @@ impl CapabilityToken {
     /// Returns the target domain index (RFC-0037.1).
     #[must_use]
     pub fn target_domain_index(self) -> u32 {
-        u32::from_be_bytes([
-            self.0[40], self.0[41], self.0[42], self.0[43],
-        ])
+        u32::from_be_bytes([self.0[40], self.0[41], self.0[42], self.0[43]])
     }
 
     /// Returns the seal (16 bytes, RFC-0037.8).

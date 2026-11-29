@@ -205,27 +205,39 @@ impl VerificationDeclaration {
                 if !proof.reproducible {
                     return Err(VerifError::ProofNotReproducible);
                 }
-                self.fragility_class.ok_or(VerifError::MissingFragilityClass)?;
+                self.fragility_class
+                    .ok_or(VerifError::MissingFragilityClass)?;
                 // RFC-0040.13: economic cost declared for Tier A.
-                self.economic_cost.as_ref().ok_or(VerifError::MissingEconomicCost)?;
+                self.economic_cost
+                    .as_ref()
+                    .ok_or(VerifError::MissingEconomicCost)?;
             }
             VerificationTier::B => {
                 // RFC-0040.6: finite-state model + property spec + report.
-                let report = self.model_report.as_ref().ok_or(VerifError::MissingModelReport)?;
+                let report = self
+                    .model_report
+                    .as_ref()
+                    .ok_or(VerifError::MissingModelReport)?;
                 if !report.all_properties_satisfied {
                     return Err(VerifError::PropertiesNotSatisfied);
                 }
             }
             VerificationTier::C => {
                 // RFC-0040.8: property set + generative harness + coverage.
-                let pt = self.property_test.as_ref().ok_or(VerifError::MissingPropertyTest)?;
+                let pt = self
+                    .property_test
+                    .as_ref()
+                    .ok_or(VerifError::MissingPropertyTest)?;
                 if pt.branch_coverage < 0.0 {
                     return Err(VerifError::CoverageBelowMinimum);
                 }
             }
             VerificationTier::D => {
                 // RFC-0040.10: test suite with >= 80% statement coverage.
-                let ct = self.conventional_test.as_ref().ok_or(VerifError::MissingConventionalTest)?;
+                let ct = self
+                    .conventional_test
+                    .as_ref()
+                    .ok_or(VerifError::MissingConventionalTest)?;
                 if ct.statement_coverage < 0.80 {
                     return Err(VerifError::CoverageBelowMinimum);
                 }
@@ -341,7 +353,19 @@ pub struct InvariantTierClaim {
 /// Platform invariants I-1 through I-13 (RFC-0040.14).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Invariant {
-    I1, I2, I3, I4, I5, I6, I7, I8, I9, I10, I11, I12, I13,
+    I1,
+    I2,
+    I3,
+    I4,
+    I5,
+    I6,
+    I7,
+    I8,
+    I9,
+    I10,
+    I11,
+    I12,
+    I13,
 }
 
 // ---------------------------------------------------------------------------

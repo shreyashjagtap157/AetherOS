@@ -250,7 +250,12 @@ mod tests {
             let root = alloc_page_table().unwrap();
             let vaddr = 0x0000_0000_4000_1234u64;
             let paddr = 0x0000_0000_8050_0000u64;
-            assert!(map_page(root, vaddr & !0xFFF, paddr, pte_flags::R | pte_flags::U));
+            assert!(map_page(
+                root,
+                vaddr & !0xFFF,
+                paddr,
+                pte_flags::R | pte_flags::U
+            ));
             let (resolved, flags) = translate(root, vaddr).expect("page should translate");
             assert_eq!(resolved, paddr + 0x234);
             assert_ne!(flags & pte_flags::R, 0);
@@ -272,7 +277,8 @@ mod tests {
                 base,
                 pte_flags::R | pte_flags::W | pte_flags::X
             ));
-            let (resolved, flags) = translate(root, base + 0x12_3456).expect("megapage should translate");
+            let (resolved, flags) =
+                translate(root, base + 0x12_3456).expect("megapage should translate");
             assert_eq!(resolved, base + 0x12_3456);
             assert_ne!(flags & pte_flags::X, 0);
         }

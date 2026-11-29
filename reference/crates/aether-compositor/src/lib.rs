@@ -90,8 +90,12 @@ impl Framebuffer {
     pub fn fill_rect(&mut self, rect: Rect, rgba: u32) {
         let x0 = rect.x.max(0) as u32;
         let y0 = rect.y.max(0) as u32;
-        let x1 = (rect.x.saturating_add(rect.width as i32)).min(self.width as i32).max(0) as u32;
-        let y1 = (rect.y.saturating_add(rect.height as i32)).min(self.height as i32).max(0) as u32;
+        let x1 = (rect.x.saturating_add(rect.width as i32))
+            .min(self.width as i32)
+            .max(0) as u32;
+        let y1 = (rect.y.saturating_add(rect.height as i32))
+            .min(self.height as i32)
+            .max(0) as u32;
         for y in y0..y1 {
             let row = (y as usize) * (self.width as usize);
             for x in x0..x1 {
@@ -174,7 +178,12 @@ mod tests {
         comp.add_surface(Surface {
             id: 1,
             domain_id: 10,
-            rect: Rect { x: 0, y: 0, width: 100, height: 100 },
+            rect: Rect {
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 100,
+            },
             z_order: 1,
             visible: true,
             color_rgba: 0x1122_33FF,
@@ -185,7 +194,12 @@ mod tests {
         comp.add_surface(Surface {
             id: 2,
             domain_id: 20,
-            rect: Rect { x: 20, y: 20, width: 40, height: 40 },
+            rect: Rect {
+                x: 20,
+                y: 20,
+                width: 40,
+                height: 40,
+            },
             z_order: 5,
             visible: true,
             color_rgba: 0xAABB_CCFF,
@@ -201,12 +215,19 @@ mod tests {
 
         // Input at (25, 25) hits surface 2 (domain 20)
         assert_eq!(
-            comp.route_input(InputEvent::PointerDown { x: 25, y: 25, button: 1 }),
+            comp.route_input(InputEvent::PointerDown {
+                x: 25,
+                y: 25,
+                button: 1
+            }),
             Some((2, 20))
         );
         // KeyPress routes to focused surface 2
         assert_eq!(
-            comp.route_input(InputEvent::KeyPress { scancode: 0x1C, pressed: true }),
+            comp.route_input(InputEvent::KeyPress {
+                scancode: 0x1C,
+                pressed: true
+            }),
             Some((2, 20))
         );
         // Semantic projection includes both visible surfaces

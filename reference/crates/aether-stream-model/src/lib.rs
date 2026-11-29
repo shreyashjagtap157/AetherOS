@@ -71,19 +71,21 @@ impl Stream {
 
     /// Receives a chunk: returns `Ok` if it is the next expected chunk
     /// (in-order delivery, RFC-0029.3), or `StreamOutOfOrder` otherwise.
-    pub fn receive_chunk(
-        &mut self,
-        chunk_index: u64,
-        chunk_size: u64,
-    ) -> Result<(), StreamError> {
+    pub fn receive_chunk(&mut self, chunk_index: u64, chunk_size: u64) -> Result<(), StreamError> {
         if self.state != StreamState::Open {
             return Err(StreamError::NotOpen);
         }
         if chunk_index != self.next_expected_index {
             return Err(StreamError::OutOfOrder);
         }
-        self.next_expected_index = self.next_expected_index.checked_add(1).ok_or(StreamError::Overflow)?;
-        self.bytes_received = self.bytes_received.checked_add(chunk_size).ok_or(StreamError::Overflow)?;
+        self.next_expected_index = self
+            .next_expected_index
+            .checked_add(1)
+            .ok_or(StreamError::Overflow)?;
+        self.bytes_received = self
+            .bytes_received
+            .checked_add(chunk_size)
+            .ok_or(StreamError::Overflow)?;
         Ok(())
     }
 
@@ -143,20 +145,18 @@ impl StreamManager {
     /// Creates a new empty stream manager.
     #[must_use]
     pub fn new() -> Self {
-        Self { streams: Vec::new() }
+        Self {
+            streams: Vec::new(),
+        }
     }
 
     /// Establishes a stream on receipt of the first chunk (RFC-0029.1).
-    pub fn establish(
-        &mut self,
-        stream_id: u64,
-        total_size: u64,
-        receive_window: u64,
-    ) {
+    pub fn establish(&mut self, stream_id: u64, total_size: u64, receive_window: u64) {
         if self.streams.iter().any(|s| s.stream_id == stream_id) {
             return; // already established
         }
-        self.streams.push(Stream::new(stream_id, total_size, receive_window));
+        self.streams
+            .push(Stream::new(stream_id, total_size, receive_window));
     }
 
     /// Returns the maximum simultaneous streams supported per endpoint
@@ -214,7 +214,12 @@ pub fn is_final_chunk(message: &Message) -> bool {
 
 /// Builds a stream chunk header (RFC-0029 §3 trailer format).
 #[must_use]
-pub fn stream_header(stream_id: u64, chunk_index: u64, total_size: u64, chunk_size: u64) -> StreamHeader {
+pub fn stream_header(
+    stream_id: u64,
+    chunk_index: u64,
+    total_size: u64,
+    chunk_size: u64,
+) -> StreamHeader {
     StreamHeader {
         stream_id,
         chunk_index,

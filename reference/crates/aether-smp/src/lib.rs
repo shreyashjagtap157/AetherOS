@@ -54,7 +54,10 @@ impl<const MAX_CPUS: usize> SmpTopology<MAX_CPUS> {
     }
 
     pub fn online_count(&self) -> usize {
-        self.cpus.iter().filter(|c| c.state == CpuState::Online).count()
+        self.cpus
+            .iter()
+            .filter(|c| c.state == CpuState::Online)
+            .count()
     }
 
     pub fn send_ipi(&mut self, target_hart: usize, mask: u32) -> bool {

@@ -71,8 +71,9 @@ impl Rights {
         use Rights::*;
         match (self, other) {
             (r, o) if r == o => true,
-            (Read, Write) | (Read, Execute) | (Read, Admin)
-            | (Write, Admin) | (Execute, Admin) => true,
+            (Read, Write) | (Read, Execute) | (Read, Admin) | (Write, Admin) | (Execute, Admin) => {
+                true
+            }
             _ => false,
         }
     }
@@ -290,7 +291,11 @@ pub fn derive(
 ///
 /// Copying bytes or a local handle is not transfer; only this function may
 /// re-authorize a new subject domain.
-pub fn transfer(cap: &Capability, new_subject: DomainId, grant_policy: bool) -> Result<Capability, AlgebraError> {
+pub fn transfer(
+    cap: &Capability,
+    new_subject: DomainId,
+    grant_policy: bool,
+) -> Result<Capability, AlgebraError> {
     if !grant_policy {
         return Err(AlgebraError::NotAuthorized);
     }
@@ -349,7 +354,11 @@ pub struct Handle {
 ///
 /// Integer fabrication, reuse after free, and cross-domain copying yield no
 /// authority (RFC-0043.5).
-pub fn validate_handle(handle: Handle, cap: &Capability, current_epoch: u64) -> Result<(), AlgebraError> {
+pub fn validate_handle(
+    handle: Handle,
+    cap: &Capability,
+    current_epoch: u64,
+) -> Result<(), AlgebraError> {
     if handle.domain != cap.subject_domain {
         return Err(AlgebraError::CrossDomain);
     }
@@ -394,9 +403,14 @@ pub fn import(
         object: ObjectId(1),
         obj_type: TypeId(1),
         rights: Rights::Read,
-        bounds: Bounds { scope: "imported".to_string(), _sealed: () },
+        bounds: Bounds {
+            scope: "imported".to_string(),
+            _sealed: (),
+        },
         epoch: current_epoch,
-        lifetime: Lifetime { expires_at_ns: current_epoch + 1_000_000_000 },
+        lifetime: Lifetime {
+            expires_at_ns: current_epoch + 1_000_000_000,
+        },
         delegation_depth: 1,
         provenance: Provenance {
             parent: None,
@@ -407,7 +421,10 @@ pub fn import(
         domain: destination_domain,
         generation: current_epoch,
     };
-    Ok(ImportResult { handle, capability: cap })
+    Ok(ImportResult {
+        handle,
+        capability: cap,
+    })
 }
 
 /// Export is an explicitly authorized derivation/transfer, not memory
@@ -455,7 +472,9 @@ mod tests {
             Rights::Admin,
             sample_bounds(),
             1,
-            Lifetime { expires_at_ns: 10_000 },
+            Lifetime {
+                expires_at_ns: 10_000,
+            },
             5,
         )
     }
@@ -479,7 +498,9 @@ mod tests {
             DeriveParams {
                 rights: Rights::Read,
                 bounds: sample_bounds(),
-                lifetime: Lifetime { expires_at_ns: 5_000 },
+                lifetime: Lifetime {
+                    expires_at_ns: 5_000,
+                },
                 delegation_depth: 4,
             },
         )
@@ -502,7 +523,9 @@ mod tests {
             DeriveParams {
                 rights: Rights::Write, // Write ≰ Read
                 bounds: sample_bounds(),
-                lifetime: Lifetime { expires_at_ns: 5_000 },
+                lifetime: Lifetime {
+                    expires_at_ns: 5_000,
+                },
                 delegation_depth: 4,
             },
         );
@@ -531,7 +554,10 @@ mod tests {
     #[test]
     fn handle_cross_domain_rejected() {
         let cap = parent_cap();
-        let handle = Handle { domain: DomainId(99), generation: 1 };
+        let handle = Handle {
+            domain: DomainId(99),
+            generation: 1,
+        };
         assert_eq!(
             validate_handle(handle, &cap, 1),
             Err(AlgebraError::CrossDomain)

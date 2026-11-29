@@ -20,9 +20,7 @@
 //! graph is maintained in memory here; a production implementation backs it
 //! with the State Architecture (RFC-0015) and Integrity Model (RFC-0017).
 
-use aether_cap_token::{
-    CapabilityToken, CAPF_REVOCABLE, RIGHT_REVOKE,
-};
+use aether_cap_token::{CAPF_REVOCABLE, CapabilityToken, RIGHT_REVOKE};
 
 // ---------------------------------------------------------------------------
 // Revocation triggers and reasons (RFC-0039.1)
@@ -244,7 +242,14 @@ impl RevocationProtocol {
                 .and_then(|o| o.as_ref())
                 .map(|c| c.token.seal())
                 .unwrap_or([0u8; 16]);
-            self.revoke_one(handle, cap_id, RevocationReason::Expired, self.now_ns, None, 0)?;
+            self.revoke_one(
+                handle,
+                cap_id,
+                RevocationReason::Expired,
+                self.now_ns,
+                None,
+                0,
+            )?;
             self.propagate_revocation(cap_id, RevocationReason::Expired, self.now_ns, 1);
             revoked_count += 1;
         }
@@ -263,17 +268,17 @@ impl RevocationProtocol {
 
     /// Returns the revocation reason and timestamp for a capability, if
     /// revoked (RFC-0039.9 status query).
-    pub fn revocation_status(
-        &self,
-        handle: CapHandle,
-    ) -> Option<(RevocationReason, u64)> {
-        self.held.get(handle.0).and_then(|o| o.as_ref()).and_then(|c| {
-            if c.revoked {
-                Some((c.revoked_reason?, c.revoked_at_epoch.unwrap_or(0)))
-            } else {
-                None
-            }
-        })
+    pub fn revocation_status(&self, handle: CapHandle) -> Option<(RevocationReason, u64)> {
+        self.held
+            .get(handle.0)
+            .and_then(|o| o.as_ref())
+            .and_then(|c| {
+                if c.revoked {
+                    Some((c.revoked_reason?, c.revoked_at_epoch.unwrap_or(0)))
+                } else {
+                    None
+                }
+            })
     }
 
     /// Returns the number of entries in the revocation list.
@@ -454,9 +459,7 @@ fn compute_entry_hash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aether_cap_token::{
-        CapType, RIGHT_READ, RIGHT_TRANSFER,
-    };
+    use aether_cap_token::{CapType, RIGHT_READ, RIGHT_TRANSFER};
 
     fn make_revocable_token() -> CapabilityToken {
         CapabilityToken::new(
@@ -472,16 +475,7 @@ mod tests {
     }
 
     fn make_nonrevocable_token() -> CapabilityToken {
-        CapabilityToken::new(
-            CapType::Object,
-            RIGHT_READ,
-            0,
-            0,
-            1_000,
-            0,
-            [0u8; 16],
-            0,
-        )
+        CapabilityToken::new(CapType::Object, RIGHT_READ, 0, 0, 1_000, 0, [0u8; 16], 0)
     }
 
     #[test]

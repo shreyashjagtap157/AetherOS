@@ -159,11 +159,7 @@ impl Mutex {
 
     /// Elevates the holder's priority due to priority inheritance
     /// (RFC-0028.3).
-    pub fn inherit_priority(
-        &mut self,
-        original: u8,
-        boosted: u8,
-    ) {
+    pub fn inherit_priority(&mut self, original: u8, boosted: u8) {
         self.boost = Some(PriorityBoost {
             boosted_priority: boosted,
             original_priority: original,
@@ -426,11 +422,19 @@ impl SyncManager {
     #[must_use]
     pub fn check_lock_order(&self, before: u64, after: u64) -> bool {
         // Any declaration requiring `before` before `after` is satisfied.
-        if self.lock_order.iter().any(|d| d.first == before && d.second == after) {
+        if self
+            .lock_order
+            .iter()
+            .any(|d| d.first == before && d.second == after)
+        {
             return true;
         }
         // Reverse of a declared order is a violation.
-        if self.lock_order.iter().any(|d| d.first == after && d.second == before) {
+        if self
+            .lock_order
+            .iter()
+            .any(|d| d.first == after && d.second == before)
+        {
             return false;
         }
         // Undeclared order: permitted (no constraint).
@@ -506,7 +510,11 @@ impl SyncManager {
 
     /// Unblocks a thread waiting on a condition variable or event,
     /// requeueing it to `READY` (RFC-0028.11).
-    pub fn unblock_thread(&self, sched: &mut UniprocessorEdf, tid: ThreadId) -> Result<(), SyncError> {
+    pub fn unblock_thread(
+        &self,
+        sched: &mut UniprocessorEdf,
+        tid: ThreadId,
+    ) -> Result<(), SyncError> {
         sched.unblock(tid).map_err(|_| SyncError::NotFound)
     }
 }

@@ -14,7 +14,7 @@
 
 use aether_cap_token::CapType;
 use aether_types::{
-    Bounds, Capability, CapError, CapabilityFlags, DomainId, ObjectId, ObjectType, Rights,
+    Bounds, CapError, Capability, CapabilityFlags, DomainId, ObjectId, ObjectType, Rights,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -292,9 +292,15 @@ pub enum AllocEvent {
     /// Per-zone fragmentation threshold exceeded (RFC-ALLOC-001.8).
     FragmentationThresholdExceeded { zone: Zone, timestamp_ns: u64 },
     /// A capability was revoked and its region returned to the free list.
-    CapabilityRevoked { region_id: ObjectId, timestamp_ns: u64 },
+    CapabilityRevoked {
+        region_id: ObjectId,
+        timestamp_ns: u64,
+    },
     /// A DMA capability was revoked and its IOMMU entry invalidated.
-    DmaRevoked { region_id: ObjectId, timestamp_ns: u64 },
+    DmaRevoked {
+        region_id: ObjectId,
+        timestamp_ns: u64,
+    },
     /// Cross-node allocation performed (declared in conformance declaration).
     CrossNodeAllocation { node: u8, timestamp_ns: u64 },
 }
@@ -402,10 +408,7 @@ impl BuddyNode {
         if total_free == 0 {
             return 0.0;
         }
-        let low_order_free: u64 = self.free[..=2]
-            .iter()
-            .map(|&c| c as u64)
-            .sum();
+        let low_order_free: u64 = self.free[..=2].iter().map(|&c| c as u64).sum();
         low_order_free as f64 / total_free as f64
     }
 
@@ -431,9 +434,10 @@ impl BuddyAllocator {
 
     fn add_region(&mut self, zone: Zone, numa_node: u8, pages: u64) {
         let key = (zone, numa_node);
-        let node = self.nodes.entry(key).or_insert_with(|| {
-            BuddyNode::new(pages, self.max_order)
-        });
+        let node = self
+            .nodes
+            .entry(key)
+            .or_insert_with(|| BuddyNode::new(pages, self.max_order));
         // Top up an existing node's pages as a high-order free block.
         if pages > 0 {
             let order = pages
@@ -447,19 +451,13 @@ impl BuddyAllocator {
 
     fn allocate(&mut self, zone: Zone, numa_node: u8, order: u8) -> AllocResult<()> {
         let key = (zone, numa_node);
-        let node = self
-            .nodes
-            .get_mut(&key)
-            .ok_or(AllocError::Exhausted)?;
+        let node = self.nodes.get_mut(&key).ok_or(AllocError::Exhausted)?;
         node.allocate(order)
     }
 
     fn free(&mut self, zone: Zone, numa_node: u8, order: u8) -> AllocResult<()> {
         let key = (zone, numa_node);
-        let node = self
-            .nodes
-            .get_mut(&key)
-            .ok_or(AllocError::Missing)?;
+        let node = self.nodes.get_mut(&key).ok_or(AllocError::Missing)?;
         node.free(order);
         Ok(())
     }
@@ -574,8 +572,7 @@ struct RegionEntry {
 
 impl RegionEntry {
     fn is_live(&self, now_ns: u64) -> bool {
-        !self.revoked
-            && (self.expires_at_ns == 0 || now_ns <= self.expires_at_ns)
+        !self.revoked && (self.expires_at_ns == 0 || now_ns <= self.expires_at_ns)
     }
 }
 
@@ -634,10 +631,7 @@ impl CapabilityAuthorityManager {
     }
 
     /// Registers a physical memory region discovered by the HAL (RFC-ALLOC-001.6).
-    pub fn add_physical_region(
-        &mut self,
-        region: PhysRegionDescriptor,
-    ) -> AllocResult<()> {
+    pub fn add_physical_region(&mut self, region: PhysRegionDescriptor) -> AllocResult<()> {
         let pages = region.size_bytes / BASE_PAGE_SIZE;
         if pages == 0 {
             return Err(AllocError::Exhausted);
@@ -833,7 +827,8 @@ impl CapabilityAuthorityManager {
         }
 
         // NUMA node selection.
-        let numa_node = self.select_numa_node(zone, request.numa_policy, request.numa_node, now_ns)?;
+        let numa_node =
+            self.select_numa_node(zone, request.numa_policy, request.numa_node, now_ns)?;
 
         // Page allocation via buddy.
         let order = self.order_for(request);
@@ -869,8 +864,11 @@ impl CapabilityAuthorityManager {
         // The parent region is the one referenced by the authority capability,
         // if any (e.g. a heap region sub-allocating). Root allocations have no
         // parent.
-        let parent: Option<ObjectId> =
-            if request.authority_cap.object == ObjectId(0) { None } else { Some(request.authority_cap.object) };
+        let parent: Option<ObjectId> = if request.authority_cap.object == ObjectId(0) {
+            None
+        } else {
+            Some(request.authority_cap.object)
+        };
 
         let entry = RegionEntry {
             kind: RegionKind::Memory(region.clone()),
@@ -930,7 +928,8 @@ impl CapabilityAuthorityManager {
         if !zone.dma_capable() {
             return Err(AllocError::NotDmaZone);
         }
-        let numa_node = self.select_numa_node(zone, request.numa_policy, request.numa_node, now_ns)?;
+        let numa_node =
+            self.select_numa_node(zone, request.numa_policy, request.numa_node, now_ns)?;
         let order = self.order_for(request);
         self.buddy.allocate(zone, numa_node, order)?;
 
@@ -1108,7 +1107,10 @@ impl CapabilityAuthorityManager {
         for child in descendants {
             self.revoke(child, now_ns)?;
         }
-        let entry = self.regions.get_mut(&region_id).ok_or(AllocError::Missing)?;
+        let entry = self
+            .regions
+            .get_mut(&region_id)
+            .ok_or(AllocError::Missing)?;
         entry.revoked = true;
 
         // Return physical pages to the free list.
@@ -1185,10 +1187,7 @@ impl CapabilityAuthorityManager {
     /// Returns whether the IOMMU entry for a DMA region is still valid.
     #[must_use]
     pub fn iommu_valid(&self, region_id: ObjectId) -> bool {
-        self.iommu
-            .get(&region_id)
-            .map(|e| e.valid)
-            .unwrap_or(false)
+        self.iommu.get(&region_id).map(|e| e.valid).unwrap_or(false)
     }
 
     // --- stack / heap -------------------------------------------------------
@@ -1323,7 +1322,9 @@ impl CapabilityAuthorityManager {
         let pages = boot.pool_size / BASE_PAGE_SIZE;
         self.buddy.add_region(Zone::Kernel, 0, pages);
         self.state = AllocatorState::CapabilityGatedAllocator;
-        self.add_event(AllocEvent::BootAllocatorDecommissioned { timestamp_ns: now_ns });
+        self.add_event(AllocEvent::BootAllocatorDecommissioned {
+            timestamp_ns: now_ns,
+        });
         Ok(())
     }
 
@@ -1539,22 +1540,24 @@ mod tests {
             .expect("decommission succeeded");
         assert_eq!(a.state(), AllocatorState::CapabilityGatedAllocator);
         // Decommissioning twice is non-conformant (one-way).
-        assert!(a
-            .authority_mut()
-            .decommission_boot_allocator(NOW_NS)
-            .is_err());
+        assert!(
+            a.authority_mut()
+                .decommission_boot_allocator(NOW_NS)
+                .is_err()
+        );
         // A boot-allocator event was emitted.
-        assert!(a.authority().events().iter().any(|e| matches!(
-            e,
-            AllocEvent::BootAllocatorDecommissioned { .. }
-        )));
+        assert!(
+            a.authority()
+                .events()
+                .iter()
+                .any(|e| matches!(e, AllocEvent::BootAllocatorDecommissioned { .. }))
+        );
     }
 
     #[test]
     fn allocation_grants_capability_with_subset_rights() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1578,8 +1581,7 @@ mod tests {
     #[test]
     fn derivation_cannot_add_rights() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1591,10 +1593,7 @@ mod tests {
                 numa_node: 0,
             })
             .unwrap();
-        let grant = a
-            .authority_mut()
-            .allocate(&request(4096), NOW_NS)
-            .unwrap();
+        let grant = a.authority_mut().allocate(&request(4096), NOW_NS).unwrap();
         // Narrowing down to read-only is allowed.
         let narrow = a.authority_mut().derive(
             grant.region.region_id,
@@ -1618,8 +1617,7 @@ mod tests {
     #[test]
     fn revocation_cascades_to_derived_capabilities() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1653,8 +1651,7 @@ mod tests {
     #[test]
     fn dma_allocation_rejected_from_non_dma_zone() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1676,8 +1673,7 @@ mod tests {
     #[test]
     fn dma_revoke_invalidates_iommu() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1699,11 +1695,12 @@ mod tests {
             .revoke_dma(grant.region.region_id, NOW_NS)
             .unwrap();
         assert!(!a.authority().iommu_valid(grant.region.region_id));
-        assert!(a
-            .authority()
-            .events()
-            .iter()
-            .any(|e| matches!(e, AllocEvent::DmaRevoked { .. })));
+        assert!(
+            a.authority()
+                .events()
+                .iter()
+                .any(|e| matches!(e, AllocEvent::DmaRevoked { .. }))
+        );
     }
 
     #[test]
@@ -1724,8 +1721,7 @@ mod tests {
     #[test]
     fn fragmentation_event_emitted_above_threshold() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();
@@ -1740,18 +1736,18 @@ mod tests {
         // Lower the threshold so even modest fragmentation triggers an event.
         a.authority_mut().set_fragmentation_threshold(0.0);
         let _ = a.authority_mut().allocate(&request(4096), NOW_NS);
-        assert!(a
-            .authority()
-            .events()
-            .iter()
-            .any(|e| matches!(e, AllocEvent::FragmentationThresholdExceeded { .. })));
+        assert!(
+            a.authority()
+                .events()
+                .iter()
+                .any(|e| matches!(e, AllocEvent::FragmentationThresholdExceeded { .. }))
+        );
     }
 
     #[test]
     fn region_ids_unique_across_allocations() {
         let mut a = Allocator::new();
-        a.authority_mut()
-            .install_boot_allocator(0x1000, 4096);
+        a.authority_mut().install_boot_allocator(0x1000, 4096);
         a.authority_mut()
             .decommission_boot_allocator(NOW_NS)
             .unwrap();

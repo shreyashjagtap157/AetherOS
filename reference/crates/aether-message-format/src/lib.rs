@@ -199,8 +199,14 @@ impl MessageHeader {
             return Err(MessageError::InvalidHeaderLength);
         }
         let message_id = u64::from_be_bytes([
-            buf[i], buf[i + 1], buf[i + 2], buf[i + 3],
-            buf[i + 4], buf[i + 5], buf[i + 6], buf[i + 7],
+            buf[i],
+            buf[i + 1],
+            buf[i + 2],
+            buf[i + 3],
+            buf[i + 4],
+            buf[i + 5],
+            buf[i + 6],
+            buf[i + 7],
         ]);
         i += 8;
         let mut src_bytes = [0u8; 16];

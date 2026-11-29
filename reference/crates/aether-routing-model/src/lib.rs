@@ -53,7 +53,9 @@ pub struct RoutingTable {
 impl RoutingTable {
     /// Creates an empty routing table.
     pub fn new() -> Self {
-        Self { entries: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
 
     /// Returns the number of entries in the table.
@@ -135,7 +137,11 @@ impl Router {
     /// Route resolution completes in O(log N) where N is the number of
     /// routing table entries, using binary search over sorted destinations.
     /// Returns `ENODEST` if no route exists (RFC-0026.8).
-    pub fn resolve(&self, _src: EndpointId, dst: EndpointId) -> Result<Vec<RouteHop>, RoutingError> {
+    pub fn resolve(
+        &self,
+        _src: EndpointId,
+        dst: EndpointId,
+    ) -> Result<Vec<RouteHop>, RoutingError> {
         // Binary search over entries for O(log N) lookup (RFC-0026.11).
         let entries = &self.table.entries;
         let mut lo = 0usize;
@@ -160,11 +166,7 @@ impl Router {
     /// Authorizes traversal of a hop: the sender must hold the required
     /// capability class for that hop. Returns `ENOCAP` if the sender lacks
     /// the required capability (RFC-0026.3, RFC-0026.4).
-    pub fn authorize_hop(
-        &self,
-        hop: &RouteHop,
-        sender_rights: u8,
-    ) -> Result<(), RoutingError> {
+    pub fn authorize_hop(&self, hop: &RouteHop, sender_rights: u8) -> Result<(), RoutingError> {
         if hop.required_cap_class == 0 {
             // No capability required for this hop.
             return Ok(());

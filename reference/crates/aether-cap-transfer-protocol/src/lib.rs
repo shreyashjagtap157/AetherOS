@@ -19,9 +19,7 @@
 //! Builds on `aether-cap-token` (RFC-0037) and `aether-capability-transfer`
 //! (RFC-0027).
 
-use aether_cap_token::{
-    CapabilityToken, CAPF_BOUND, RIGHT_TRANSFER,
-};
+use aether_cap_token::{CAPF_BOUND, CapabilityToken, RIGHT_TRANSFER};
 
 // ---------------------------------------------------------------------------
 // Transfer types (RFC-0038.1)
@@ -198,7 +196,10 @@ pub fn transfer(
 ///
 /// Revocation takes precedence: a revoked token can no longer be transferred,
 /// and any token derived from it is also revoked.
-pub fn revoke_token(proto: &mut TransferProtocol, handle: TokenHandle) -> Result<(), TransferError> {
+pub fn revoke_token(
+    proto: &mut TransferProtocol,
+    handle: TokenHandle,
+) -> Result<(), TransferError> {
     let seal = {
         let held = proto
             .held
@@ -281,11 +282,17 @@ impl TransferProtocol {
     pub fn hold_token(&mut self, token: CapabilityToken) -> TokenHandle {
         for (i, slot) in self.held.iter_mut().enumerate() {
             if slot.is_none() {
-                *slot = Some(HeldToken { token, invalidated: false });
+                *slot = Some(HeldToken {
+                    token,
+                    invalidated: false,
+                });
                 return TokenHandle(i);
             }
         }
-        self.held.push(Some(HeldToken { token, invalidated: false }));
+        self.held.push(Some(HeldToken {
+            token,
+            invalidated: false,
+        }));
         TokenHandle(self.held.len() - 1)
     }
 
@@ -310,9 +317,7 @@ impl TransferProtocol {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aether_cap_token::{
-        CAPF_REVOCABLE, CapType, RIGHT_READ, RIGHT_WRITE,
-    };
+    use aether_cap_token::{CAPF_REVOCABLE, CapType, RIGHT_READ, RIGHT_WRITE};
 
     fn make_token(rights: u8, flags: u8, derived: u32) -> CapabilityToken {
         CapabilityToken::new(
@@ -354,7 +359,10 @@ mod tests {
         assert!(installed.flags() & CAPF_BOUND != 0);
         assert_eq!(installed.target_domain_index(), 2);
         // Same rights as sender.
-        assert_eq!(installed.rights(), RIGHT_READ | RIGHT_WRITE | RIGHT_TRANSFER);
+        assert_eq!(
+            installed.rights(),
+            RIGHT_READ | RIGHT_WRITE | RIGHT_TRANSFER
+        );
     }
 
     #[test]
@@ -454,7 +462,15 @@ mod tests {
             0,
         );
         let handle = proto.hold_token(token);
-        let err = transfer(&mut proto, handle, TransferType::Copy, None, 2, false, 1_000);
+        let err = transfer(
+            &mut proto,
+            handle,
+            TransferType::Copy,
+            None,
+            2,
+            false,
+            1_000,
+        );
         assert_eq!(err, Err(TransferError::Expired));
     }
 
@@ -462,23 +478,23 @@ mod tests {
     fn revoked_token_cannot_be_transferred() {
         let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, CAPF_REVOCABLE);
         revoke_token(&mut proto, handle).unwrap();
-        let err = transfer(&mut proto, handle, TransferType::Copy, None, 2, false, 1_000);
+        let err = transfer(
+            &mut proto,
+            handle,
+            TransferType::Copy,
+            None,
+            2,
+            false,
+            1_000,
+        );
         assert_eq!(err, Err(TransferError::Revoked));
     }
 
     #[test]
     fn cross_domain_permitted_clears_bound_flag() {
         let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, 0);
-        let outcome = transfer(
-            &mut proto,
-            handle,
-            TransferType::Copy,
-            None,
-            7,
-            true,
-            1_000,
-        )
-        .unwrap();
+        let outcome =
+            transfer(&mut proto, handle, TransferType::Copy, None, 7, true, 1_000).unwrap();
         let installed = outcome.installed_token.unwrap();
         assert_eq!(installed.target_domain_index(), 7);
         assert!(installed.flags() & CAPF_BOUND == 0);
@@ -503,8 +519,25 @@ mod tests {
     fn invalidated_sender_cannot_transfer() {
         let (mut proto, handle) = proto_with_token(RIGHT_READ | RIGHT_TRANSFER, 0);
         // Move invalidates the sender.
-        transfer(&mut proto, handle, TransferType::Move, None, 2, false, 1_000).unwrap();
-        let err = transfer(&mut proto, handle, TransferType::Copy, None, 3, false, 1_000);
+        transfer(
+            &mut proto,
+            handle,
+            TransferType::Move,
+            None,
+            2,
+            false,
+            1_000,
+        )
+        .unwrap();
+        let err = transfer(
+            &mut proto,
+            handle,
+            TransferType::Copy,
+            None,
+            3,
+            false,
+            1_000,
+        );
         assert_eq!(err, Err(TransferError::AlreadyInvalidated));
     }
 }

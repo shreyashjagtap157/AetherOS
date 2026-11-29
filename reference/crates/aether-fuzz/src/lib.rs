@@ -18,7 +18,7 @@ pub fn xorshift64(state: &mut u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aether_runtime_abi::{dispatch_syscall, SyscallError, SYS_WRITE};
+    use aether_runtime_abi::{SYS_WRITE, SyscallError, dispatch_syscall};
 
     #[test]
     fn fuzz_syscall_never_allows_write_without_right() {

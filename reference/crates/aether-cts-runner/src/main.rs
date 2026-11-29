@@ -1,10 +1,21 @@
 //! Minimal machine-readable capability conformance runner.
 
 use aether_address_space_model as asm;
+use aether_allocator_hierarchy::{
+    AllocError, AllocRequest, Allocator, NumaPolicy, PageSizeClass, Zone,
+};
 use aether_audit_log::{
     Attribution, AuditLog, AuditRecord, AuditorSignature, CapabilityLineage, Severity,
 };
 use aether_cap_model::{BootstrapAuthority as ModelBootstrap, CapabilityModel};
+use aether_cap_revocation_protocol as crp;
+use aether_cap_rights_algebra as cra;
+use aether_cap_token::{
+    CAPF_BOUND, CAPF_REVOCABLE, CapType, CapabilityToken, RIGHT_EXECUTE, RIGHT_READ,
+    RIGHT_TRANSFER, RIGHT_WRITE, verify_seal,
+};
+use aether_cap_transfer_protocol as ctp;
+use aether_capability_transfer::{authorize_transfer, validate_received_token};
 use aether_capspace::memory::{
     AddressSpaceId, HartId, MapRequest, MemoryAccess, MemoryManager, PageSize, PtePermissions,
     ShootdownError, TlbShootdown,
@@ -24,6 +35,15 @@ use aether_dispatch_model::{
     DispatchError, DispatchId, DispatchReason, DispatchRequest, DispatchState, Dispatcher,
     HartState,
 };
+use aether_driver_framework::{
+    CapabilityDeclaration, DriverError, DriverFlags, DriverFramework, DriverLifecycleState,
+    DriverManifest,
+};
+use aether_endpoint_model::EndpointId as EpEndpointId;
+use aether_endpoint_model::{
+    ALL_ENDPOINT_CAPS, CommErrorCode, EndpointCapKind, EndpointError, EndpointMode,
+    EndpointRegistration, EndpointRegistry,
+};
 use aether_event_model::{
     EventClass, EventEmitter, EventFlag, EventId, PlatformEvent, SECURITY_CRITICAL_URGENCY,
 };
@@ -35,51 +55,14 @@ use aether_interrupt_model::{
     DeliveryMode, DeliveryOutcome, InterruptEvent, InterruptRouter, IrqVector, RoutingEntry,
 };
 use aether_kv_projection::{KvError, KvProjection};
-use aether_message_format::{
-    EndpointId, HEADER_LEN, MAGIC, MAX_MESSAGE_SIZE, MSG_CAP_TRANSFER, MSG_ERROR, MSG_FAST,
-    MSG_NO_REPLY, MSG_STREAM, VERSION, Message, MessageError, MessageHeader,
-};
-use aether_endpoint_model::{
-    ALL_ENDPOINT_CAPS, CommErrorCode, EndpointCapKind, EndpointError, EndpointMode,
-    EndpointRegistry, EndpointRegistration,
-};
-use aether_endpoint_model::EndpointId as EpEndpointId;
-use aether_cap_token::{
-    CAPF_BOUND, CAPF_REVOCABLE, CapabilityToken, CapType, RIGHT_EXECUTE, RIGHT_READ,
-    RIGHT_TRANSFER, RIGHT_WRITE, verify_seal,
-};
-use aether_capability_transfer::{
-    authorize_transfer, validate_received_token,
-};
-use aether_routing_model::{
-    RouteEntry, RouteHop, Router, RoutingError, RoutingTable,
-};
-use aether_sync_model::{
-    check_timeout, ConditionVariable, Event, EventMode, Mutex, MutexState, Semaphore, SyncError,
-    SyncManager, TimedResult,
-};
-use aether_stream_model::{
-    is_final_chunk, is_stream_chunk, stream_header, Stream, StreamError, StreamManager, StreamState,
-};
-use aether_cap_rights_algebra as cra;
-use aether_allocator_hierarchy::{
-    AllocRequest, Allocator, AllocError, NumaPolicy, PageSizeClass, Zone,
-};
-use aether_driver_framework::{
-    CapabilityDeclaration, DriverError, DriverFlags, DriverFramework, DriverLifecycleState,
-    DriverManifest,
-};
-use aether_cap_transfer_protocol as ctp;
-use aether_cap_revocation_protocol as crp;
-use aether_verif_model::{
-    ConventionalTestEvidence, EconomicCost, FormalSpec, InvariantTierClaim, ModelCheckReport,
-    ProofArtifact, ProofFragilityClass, Prover, PropertyTestEvidence, SpecLanguage,
-    VerificationDeclaration, VerificationRegistry, VerificationTier,
-};
 use aether_lifecycle_model::{
     LifecycleMachine, LifecyclePolicy, LifecycleState, TransitionTrigger,
 };
 use aether_mediation_model::{MediationFault, MediationOutcome, Mediator};
+use aether_message_format::{
+    EndpointId, HEADER_LEN, MAGIC, MAX_MESSAGE_SIZE, MSG_CAP_TRANSFER, MSG_ERROR, MSG_FAST,
+    MSG_NO_REPLY, MSG_STREAM, Message, MessageError, MessageHeader, VERSION,
+};
 use aether_obj_projection::{ObjectCreateEntry, ObjectError, ObjectProjection};
 use aether_object_identity::{
     ConsistencyLevel, ObjectIdentity, ReplicaDescriptor, VersionHistory, VersionReason,
@@ -89,6 +72,7 @@ use aether_replay_model::{
     Checkpoint, ReplayEngine, ReplayLogHeader, ReplayLogReader, ReplayLogWriter, ReplayState,
     ReplayStep, serialize_event,
 };
+use aether_routing_model::{RouteEntry, RouteHop, Router, RoutingError, RoutingTable};
 use aether_sched_model::{ThreadId, ThreadState, TransitionReason, UniprocessorEdf};
 use aether_state_model::{
     EffectClass, EffectIntent, EffectStatus, Mutation, OperationId, StateEngine, VersionId,
@@ -96,11 +80,23 @@ use aether_state_model::{
 use aether_storage_provider::{
     InMemoryProvider, LatencyBounds, ProviderType, StorageProvider, Tier as StorageTier,
 };
+use aether_stream_model::{
+    Stream, StreamError, StreamManager, StreamState, is_final_chunk, is_stream_chunk, stream_header,
+};
+use aether_sync_model::{
+    ConditionVariable, Event, EventMode, Mutex, MutexState, Semaphore, SyncError, SyncManager,
+    TimedResult, check_timeout,
+};
 use aether_time_model::{TimeError, TimeEvent, TimeModel, TimeSourceId, TimerMode};
 use aether_trace_model::{ROOT_SPAN_ID, SpanClass, SpanOutcome, TraceEmitter, TraceSamplingPolicy};
 use aether_transaction_model::{TransactionCoordinator, TransactionId};
 use aether_types::{
     Bounds, CapError, Capability, CapabilityFlags, DomainId, Handle, ObjectId, ObjectType, Rights,
+};
+use aether_verif_model::{
+    ConventionalTestEvidence, EconomicCost, FormalSpec, InvariantTierClaim, ModelCheckReport,
+    ProofArtifact, ProofFragilityClass, PropertyTestEvidence, Prover, SpecLanguage,
+    VerificationDeclaration, VerificationRegistry, VerificationTier,
 };
 
 const NOW_NS: u64 = 1_000_000;
@@ -385,17 +381,26 @@ fn cases() -> [(&'static str, Result<(), &'static str>); 258] {
         ("CTS-COMM-EP-4", comm_ep_handler_vs_polling_mode()),
         ("CTS-COMM-EP-5", comm_ep_error_code_format()),
         ("CTS-COMM-EP-6", comm_ep_close_deferred_until_queue_empty()),
-        ("CTS-COMM-RT-1", comm_rt_route_resolution_produces_valid_hops()),
+        (
+            "CTS-COMM-RT-1",
+            comm_rt_route_resolution_produces_valid_hops(),
+        ),
         ("CTS-COMM-RT-2", comm_rt_capability_required_per_hop()),
         ("CTS-COMM-RT-3", comm_rt_single_hop_intra_domain_routing()),
         ("CTS-COMM-RT-4", comm_rt_no_silent_drops()),
-        ("CTS-COMM-RT-5", comm_rt_table_invalidation_on_deregistration()),
+        (
+            "CTS-COMM-RT-5",
+            comm_rt_table_invalidation_on_deregistration(),
+        ),
         ("CTS-COMM-RT-6", comm_rt_routing_time_complexity_bound()),
         ("CTS-COMM-CAPX-1", comm_capx_copy_semantics_sender_retains()),
         ("CTS-COMM-CAPX-2", comm_capx_rights_narrowing_only()),
         ("CTS-COMM-CAPX-3", comm_capx_transfer_right_verified()),
         ("CTS-COMM-CAPX-4", comm_capx_corrupted_token_rejected()),
-        ("CTS-COMM-CAPX-5", comm_capx_revocation_notification_delivered()),
+        (
+            "CTS-COMM-CAPX-5",
+            comm_capx_revocation_notification_delivered(),
+        ),
         ("CTS-COMM-SYNC-1", comm_sync_mutex_state_transitions()),
         ("CTS-COMM-SYNC-2", comm_sync_priority_inheritance()),
         ("CTS-COMM-SYNC-3", comm_sync_semaphore_acquire_release()),
@@ -443,23 +448,41 @@ fn cases() -> [(&'static str, Result<(), &'static str>); 258] {
         ("CTX-ALLOC-001", ctx_alloc_no_authority_no_capability()),
         ("CTX-ALLOC-002", ctx_alloc_derivation_subset_rights()),
         ("CTX-ALLOC-003", ctx_alloc_numa_node_constraint()),
-        ("CTX-ALLOC-004", ctx_alloc_fragmentation_event_and_lower_order_ok()),
+        (
+            "CTX-ALLOC-004",
+            ctx_alloc_fragmentation_event_and_lower_order_ok(),
+        ),
         ("CTX-ALLOC-005", ctx_alloc_region_ids_unique()),
         ("CTX-ALLOC-006", ctx_alloc_revocation_cascades_to_derived()),
-        ("CTX-ALLOC-007", ctx_alloc_scheduler_hot_path_no_allocation()),
+        (
+            "CTX-ALLOC-007",
+            ctx_alloc_scheduler_hot_path_no_allocation(),
+        ),
         ("CTX-ALLOC-008", ctx_alloc_dma_rejected_without_dma_zone()),
         ("CTX-ALLOC-009", ctx_alloc_dma_revoke_invalidates_iommu()),
         ("CTX-DRIVER-001", ctx_driver_lifecycle_mandatory_path()),
-        ("CTX-DRIVER-002", ctx_driver_capability_not_declared_rejected()),
+        (
+            "CTX-DRIVER-002",
+            ctx_driver_capability_not_declared_rejected(),
+        ),
         ("CTX-DRIVER-003", ctx_driver_iommu_config_not_granted()),
         ("CTX-DRIVER-004", ctx_driver_fault_suspends_capabilities()),
-        ("CTX-DRIVER-005", ctx_driver_unload_revokes_all_capabilities()),
+        (
+            "CTX-DRIVER-005",
+            ctx_driver_unload_revokes_all_capabilities(),
+        ),
         ("CTX-DRIVER-006", ctx_driver_device_removal_faults_driver()),
         ("CTX-DRIVER-007", ctx_driver_suspend_then_resume_restores()),
         ("CTX-DRIVER-008", ctx_driver_cyclic_dependency_detected()),
-        ("CTX-DRIVER-009", ctx_driver_dependency_ordering_before_initialise()),
+        (
+            "CTX-DRIVER-009",
+            ctx_driver_dependency_ordering_before_initialise(),
+        ),
         ("CTX-DRIVER-010", ctx_driver_hot_plug_new_device_isolated()),
-        ("CTX-DRIVER-011", ctx_driver_fault_recovery_exceeds_retries_unloads()),
+        (
+            "CTX-DRIVER-011",
+            ctx_driver_fault_recovery_exceeds_retries_unloads(),
+        ),
         ("CTX-DRIVER-012", ctx_driver_derive_narrows_parent_grant()),
         ("CTX-DRIVER-013", ctx_driver_lifecycle_events_emitted()),
     ]
@@ -7480,16 +7503,7 @@ fn state_conf_reporting_format() -> Result<(), &'static str> {
 fn comm_msg_header_format() -> Result<(), &'static str> {
     let src = EndpointId::new([1u8; 16]);
     let dst = EndpointId::new([2u8; 16]);
-    let header = MessageHeader::new(
-        42,
-        src,
-        dst,
-        100,
-        50,
-        MSG_STREAM,
-        128,
-        3,
-    );
+    let header = MessageHeader::new(42, src, dst, 100, 50, MSG_STREAM, 128, 3);
     // Canonical fixed fields (RFC-0024.1).
     if header.magic != MAGIC {
         return Err("magic not set to COMP signature");
@@ -7546,7 +7560,8 @@ fn comm_msg_flags_parsing() -> Result<(), &'static str> {
         MessageHeader::new(1, src, dst, 0, 0, MSG_FAST, 0, 0),
         Vec::new(),
         Vec::new(),
-    ).map_err(|_| "message creation failed")?;
+    )
+    .map_err(|_| "message creation failed")?;
     if msg.is_no_reply() || msg.is_stream() || msg.has_capability_transfer() || msg.is_error() {
         return Err("MSG_FAST should not set other flags");
     }
@@ -7566,7 +7581,8 @@ fn comm_msg_flags_parsing() -> Result<(), &'static str> {
         ),
         Vec::new(),
         Vec::new(),
-    ).map_err(|_| "message creation failed")?;
+    )
+    .map_err(|_| "message creation failed")?;
     if !combined.is_no_reply()
         || !combined.is_stream()
         || !combined.has_capability_transfer()
@@ -7578,7 +7594,8 @@ fn comm_msg_flags_parsing() -> Result<(), &'static str> {
         MessageHeader::new(3, src, dst, 0, 0, MSG_ERROR, 0, 0),
         Vec::new(),
         Vec::new(),
-    ).map_err(|_| "message creation failed")?;
+    )
+    .map_err(|_| "message creation failed")?;
     if !error_msg.is_error() {
         return Err("MSG_ERROR bit not set");
     }
@@ -7592,16 +7609,14 @@ fn comm_msg_trailer_capability_tokens() -> Result<(), &'static str> {
     let src = EndpointId::new([1u8; 16]);
     let dst = EndpointId::new([2u8; 16]);
     // Serialized capability tokens per RFC-0037 (opaque bytes here).
-    let tokens = vec![
-        vec![0xCA, 0xFE, 0xBA, 0xBE],
-        vec![0xDE, 0xAD, 0xBE, 0xEF],
-    ];
+    let tokens = vec![vec![0xCA, 0xFE, 0xBA, 0xBE], vec![0xDE, 0xAD, 0xBE, 0xEF]];
     let trailer: Vec<u8> = tokens.iter().flat_map(|t| t.iter().copied()).collect();
     let msg = Message::new(
         MessageHeader::new(1, src, dst, 0, trailer.len() as u32, MSG_CAP_TRANSFER, 0, 2),
         Vec::new(),
         trailer.clone(),
-    ).map_err(|_| "message creation failed")?;
+    )
+    .map_err(|_| "message creation failed")?;
     if msg.header.capability_count != 2 {
         return Err("capability_count does not match token count");
     }
@@ -7646,10 +7661,7 @@ fn comm_msg_max_size_enforcement() -> Result<(), &'static str> {
         vec![0u8; MAX_MESSAGE_SIZE],
         vec![0u8; 1],
     );
-    if !matches!(
-        over_with_trailer,
-        Err(MessageError::PayloadTooLarge)
-    ) {
+    if !matches!(over_with_trailer, Err(MessageError::PayloadTooLarge)) {
         return Err("oversized payload+trailer was accepted");
     }
     Ok(())
@@ -7664,13 +7676,15 @@ fn comm_msg_reply_correlation() -> Result<(), &'static str> {
         MessageHeader::new(99, src, dst, 4, 0, 0, 10, 0),
         b"ping".to_vec(),
         Vec::new(),
-    ).map_err(|_| "message creation failed")?;
+    )
+    .map_err(|_| "message creation failed")?;
     let reply = Message::reply_for(
         request.header.message_id,
         request.header.src_endpoint,
         request.header.dst_endpoint,
         b"pong".to_vec(),
-    ).map_err(|_| "reply creation failed")?;
+    )
+    .map_err(|_| "reply creation failed")?;
     if reply.header.message_id != request.header.message_id {
         return Err("reply does not echo request message_id");
     }
@@ -7702,7 +7716,12 @@ fn comm_msg_reply_correlation() -> Result<(), &'static str> {
     if err.payload.len() < 4 {
         return Err("error response payload missing error code");
     }
-    let code = u32::from_be_bytes([err.payload[0], err.payload[1], err.payload[2], err.payload[3]]);
+    let code = u32::from_be_bytes([
+        err.payload[0],
+        err.payload[1],
+        err.payload[2],
+        err.payload[3],
+    ]);
     if code != 0x5FA00001 {
         return Err("error response error code mismatch");
     }
@@ -7723,7 +7742,9 @@ fn comm_ep_capability_protected_registration() -> Result<(), &'static str> {
         mode: EndpointMode::Poll,
     };
     // Registration succeeds and returns an endpoint id + capability token.
-    let (id, token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (id, token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     if id.is_none() {
         return Err("endpoint id is zero / invalid");
     }
@@ -7756,7 +7777,9 @@ fn comm_ep_registration_fields() -> Result<(), &'static str> {
         handler_cap: Some(vec![0xAA; 32]),
         mode: EndpointMode::Handler,
     };
-    let (id, _token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (id, _token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     let meta = registry.metadata(id).ok_or("endpoint metadata missing")?;
     if meta.id != id {
         return Err("metadata id does not match registered id");
@@ -7829,9 +7852,12 @@ fn comm_ep_handler_vs_polling_mode() -> Result<(), &'static str> {
         handler_cap: None,
         mode: EndpointMode::Poll,
     };
-    let (id_poll, _token) =
-        registry.register(domain, reg_poll).map_err(|_| "poll registration failed")?;
-    let meta_poll = registry.metadata(id_poll).ok_or("poll endpoint metadata missing")?;
+    let (id_poll, _token) = registry
+        .register(domain, reg_poll)
+        .map_err(|_| "poll registration failed")?;
+    let meta_poll = registry
+        .metadata(id_poll)
+        .ok_or("poll endpoint metadata missing")?;
     if meta_poll.registered_rights != EndpointCapKind::Recv.bit() {
         return Err("poll endpoint rights not preserved");
     }
@@ -7843,11 +7869,13 @@ fn comm_ep_handler_vs_polling_mode() -> Result<(), &'static str> {
         handler_cap: Some(vec![0xBB; 16]),
         mode: EndpointMode::Handler,
     };
-    let (id_handler, _token) =
-        registry.register(domain, reg_handler).map_err(|_| "handler registration failed")?;
-    let meta_handler = registry.metadata(id_handler).ok_or("handler endpoint metadata missing")?;
-    if meta_handler.registered_rights
-        != (EndpointCapKind::Send.bit() | EndpointCapKind::Recv.bit())
+    let (id_handler, _token) = registry
+        .register(domain, reg_handler)
+        .map_err(|_| "handler registration failed")?;
+    let meta_handler = registry
+        .metadata(id_handler)
+        .ok_or("handler endpoint metadata missing")?;
+    if meta_handler.registered_rights != (EndpointCapKind::Send.bit() | EndpointCapKind::Recv.bit())
     {
         return Err("handler endpoint rights not preserved");
     }
@@ -7922,7 +7950,9 @@ fn comm_ep_close_deferred_until_queue_empty() -> Result<(), &'static str> {
         handler_cap: None,
         mode: EndpointMode::Poll,
     };
-    let (id, _token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (id, _token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     // Enqueue messages to fill the queue.
     registry.enqueue(id).map_err(|_| "enqueue failed")?;
     registry.enqueue(id).map_err(|_| "enqueue failed")?;
@@ -7931,7 +7961,9 @@ fn comm_ep_close_deferred_until_queue_empty() -> Result<(), &'static str> {
         return Err("close with non-empty queue was accepted without force");
     }
     // Forced close succeeds.
-    registry.close(id, true).map_err(|_| "forced close failed")?;
+    registry
+        .close(id, true)
+        .map_err(|_| "forced close failed")?;
     // The endpoint is now closed and no longer findable.
     if registry.metadata(id).is_some() {
         return Err("closed endpoint still has metadata");
@@ -7956,7 +7988,9 @@ fn comm_rt_route_resolution_produces_valid_hops() -> Result<(), &'static str> {
         handler_cap: None,
         mode: EndpointMode::Poll,
     };
-    let (dst_id, _token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (dst_id, _token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     let mut router = Router::new();
     router.install_route(RouteEntry {
         destination: dst_id,
@@ -7968,7 +8002,9 @@ fn comm_rt_route_resolution_produces_valid_hops() -> Result<(), &'static str> {
             weight: 1,
         }],
     });
-    let hops = router.route(src, dst_id, EndpointCapKind::Send.bit()).map_err(|_| "route resolution failed")?;
+    let hops = router
+        .route(src, dst_id, EndpointCapKind::Send.bit())
+        .map_err(|_| "route resolution failed")?;
     if hops.len() != 1 {
         return Err("expected exactly one hop");
     }
@@ -8007,7 +8043,9 @@ fn comm_rt_capability_required_per_hop() -> Result<(), &'static str> {
         return Err("sender without required capability was not rejected with ENOCAP");
     }
     // Sender with SEND capability succeeds.
-    let hops = router.route(src, dst, EndpointCapKind::Send.bit()).map_err(|_| "route resolution failed")?;
+    let hops = router
+        .route(src, dst, EndpointCapKind::Send.bit())
+        .map_err(|_| "route resolution failed")?;
     if hops.len() != 1 {
         return Err("sender with required capability should get a route");
     }
@@ -8028,7 +8066,9 @@ fn comm_rt_single_hop_intra_domain_routing() -> Result<(), &'static str> {
         handler_cap: None,
         mode: EndpointMode::Poll,
     };
-    let (dst_id, _token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (dst_id, _token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     let mut router = Router::new();
     router.install_route(RouteEntry {
         destination: dst_id,
@@ -8041,7 +8081,13 @@ fn comm_rt_single_hop_intra_domain_routing() -> Result<(), &'static str> {
         }],
     });
     // Intra-domain route is a single hop.
-    let hops = router.route(src, dst_id, EndpointCapKind::Send.bit() | EndpointCapKind::Recv.bit()).map_err(|_| "route resolution failed")?;
+    let hops = router
+        .route(
+            src,
+            dst_id,
+            EndpointCapKind::Send.bit() | EndpointCapKind::Recv.bit(),
+        )
+        .map_err(|_| "route resolution failed")?;
     if hops.len() != 1 {
         return Err("intra-domain routing should be a single hop");
     }
@@ -8049,7 +8095,10 @@ fn comm_rt_single_hop_intra_domain_routing() -> Result<(), &'static str> {
         return Err("single hop should go directly to destination");
     }
     // Without SEND on destination, rejected.
-    if router.route(src, dst_id, EndpointCapKind::Recv.bit()).is_ok() {
+    if router
+        .route(src, dst_id, EndpointCapKind::Recv.bit())
+        .is_ok()
+    {
         return Err("routing without SEND on destination should be rejected");
     }
     Ok(())
@@ -8098,7 +8147,9 @@ fn comm_rt_table_invalidation_on_deregistration() -> Result<(), &'static str> {
         handler_cap: None,
         mode: EndpointMode::Poll,
     };
-    let (dst_id, _token) = registry.register(domain, reg).map_err(|_| "registration failed")?;
+    let (dst_id, _token) = registry
+        .register(domain, reg)
+        .map_err(|_| "registration failed")?;
     let mut router = Router::new();
     router.install_route(RouteEntry {
         destination: dst_id,
@@ -8111,7 +8162,10 @@ fn comm_rt_table_invalidation_on_deregistration() -> Result<(), &'static str> {
         }],
     });
     // Route exists before invalidation.
-    if router.resolve(EpEndpointId::new([1u8; 32]), dst_id).is_err() {
+    if router
+        .resolve(EpEndpointId::new([1u8; 32]), dst_id)
+        .is_err()
+    {
         return Err("route should exist before invalidation");
     }
     // Deregister the endpoint and invalidate table entries referring to it.
@@ -8146,12 +8200,16 @@ fn comm_rt_routing_time_complexity_bound() -> Result<(), &'static str> {
     let src = EpEndpointId::new([255u8; 32]);
     // Resolve the last route: binary search should find it in O(log N).
     let dst_last = EpEndpointId::new([(n - 1) as u8; 32]);
-    let hops = router.route(src, dst_last, EndpointCapKind::Send.bit()).map_err(|_| "route resolution failed")?;
+    let hops = router
+        .route(src, dst_last, EndpointCapKind::Send.bit())
+        .map_err(|_| "route resolution failed")?;
     if hops.len() != 1 || hops[0].next_hop != dst_last {
         return Err("binary search route resolution did not find installed route");
     }
     // Determinism: identical inputs produce identical outputs.
-    let hops2 = router.route(src, dst_last, EndpointCapKind::Send.bit()).map_err(|_| "route resolution failed")?;
+    let hops2 = router
+        .route(src, dst_last, EndpointCapKind::Send.bit())
+        .map_err(|_| "route resolution failed")?;
     if hops != hops2 {
         return Err("routing decisions are not deterministic");
     }
@@ -8212,8 +8270,8 @@ fn comm_capx_rights_narrowing_only() -> Result<(), &'static str> {
         0,
     );
     // Narrowing to a subset succeeds.
-    let transfer = authorize_transfer(&sender_token, RIGHT_READ)
-        .map_err(|_| "authorize_transfer failed")?;
+    let transfer =
+        authorize_transfer(&sender_token, RIGHT_READ).map_err(|_| "authorize_transfer failed")?;
     if transfer.token.rights() != RIGHT_READ {
         return Err("narrowed token should have exactly the requested rights");
     }
@@ -8332,13 +8390,14 @@ fn comm_sync_priority_inheritance() -> Result<(), &'static str> {
     let mut mgr = SyncManager::new();
     let mid = mgr.add_mutex();
     // Low-priority holder (5), high-priority waiter (200).
-    mgr.mutexes.get_mut(mid as usize).unwrap().lock(ThreadId(1)).unwrap();
+    mgr.mutexes
+        .get_mut(mid as usize)
+        .unwrap()
+        .lock(ThreadId(1))
+        .unwrap();
     mgr.apply_priority_inheritance(mid, 5, 200)
         .map_err(|_| "priority inheritance application failed")?;
-    let m = mgr
-        .mutexes
-        .get(mid as usize)
-        .ok_or("mutex not found")?;
+    let m = mgr.mutexes.get(mid as usize).ok_or("mutex not found")?;
     let boost = m.boost.ok_or("priority boost not applied")?;
     if boost.boosted_priority != 200 || boost.original_priority != 5 {
         return Err("priority inheritance boost values incorrect");
@@ -8550,8 +8609,10 @@ fn comm_conf_cross_communication() -> Result<(), &'static str> {
     );
     assert!(verify_seal(&token));
     let mut s = Stream::new(600, 0, u64::MAX);
-    s.receive_chunk(0, 100).map_err(|_| "stream chunk 0 failed")?;
-    s.receive_chunk(1, 100).map_err(|_| "stream chunk 1 failed")?;
+    s.receive_chunk(0, 100)
+        .map_err(|_| "stream chunk 0 failed")?;
+    s.receive_chunk(1, 100)
+        .map_err(|_| "stream chunk 1 failed")?;
     assert!(verify_seal(&token)); // token integrity unchanged by streaming
 
     // 2. Endpoint deregistration removes routing entries; resolve returns ENODEST
@@ -8567,13 +8628,17 @@ fn comm_conf_cross_communication() -> Result<(), &'static str> {
             weight: 1,
         }],
     });
-    assert!(router
-        .resolve(EpEndpointId::new([0u8; 32]), EpEndpointId::new([1u8; 32]))
-        .is_ok());
+    assert!(
+        router
+            .resolve(EpEndpointId::new([0u8; 32]), EpEndpointId::new([1u8; 32]))
+            .is_ok()
+    );
     router.invalidate_endpoint(EpEndpointId::new([1u8; 32]));
-    assert!(router
-        .resolve(EpEndpointId::new([0u8; 32]), EpEndpointId::new([1u8; 32]))
-        .is_err());
+    assert!(
+        router
+            .resolve(EpEndpointId::new([0u8; 32]), EpEndpointId::new([1u8; 32]))
+            .is_err()
+    );
 
     // 3. Lock-order violation during streaming does not corrupt stream
     //    reassembly state (RFC-0030.2).
@@ -8581,8 +8646,12 @@ fn comm_conf_cross_communication() -> Result<(), &'static str> {
     mgr.declare_lock_order(0, 1);
     assert!(!mgr.check_lock_order(1, 0)); // violation detected
     let mut stream = Stream::new(700, 0, u64::MAX);
-    stream.receive_chunk(0, 50).map_err(|_| "stream reassembly chunk 0 failed")?;
-    stream.receive_chunk(1, 50).map_err(|_| "stream reassembly chunk 1 failed")?;
+    stream
+        .receive_chunk(0, 50)
+        .map_err(|_| "stream reassembly chunk 0 failed")?;
+    stream
+        .receive_chunk(1, 50)
+        .map_err(|_| "stream reassembly chunk 1 failed")?;
     assert_eq!(stream.next_expected_index, 2); // reassembly intact despite violation
 
     // 4. ECAPSTALE for revoked/stale capability token used as routing auth
@@ -8590,10 +8659,7 @@ fn comm_conf_cross_communication() -> Result<(), &'static str> {
     let mut corrupted = token.serialize();
     corrupted[0] ^= 0xFF; // invalidate the seal
     let bad = CapabilityToken::deserialize(&corrupted).unwrap();
-    if !matches!(
-        validate_received_token(&bad),
-        Err(CommErrorCode::ECAPSTALE)
-    ) {
+    if !matches!(validate_received_token(&bad), Err(CommErrorCode::ECAPSTALE)) {
         return Err("corrupted token should return ECAPSTALE");
     }
     Ok(())
@@ -8809,7 +8875,11 @@ fn verif_proof_reproducible() -> Result<(), &'static str> {
 /// CTS-VERIF-3 (RFC-0040.4): proof-fragility class is required for Tier A and
 /// all classes (PF1/PF2/PF3) are accepted.
 fn verif_fragility_consistency() -> Result<(), &'static str> {
-    for class in [ProofFragilityClass::PF1, ProofFragilityClass::PF2, ProofFragilityClass::PF3] {
+    for class in [
+        ProofFragilityClass::PF1,
+        ProofFragilityClass::PF2,
+        ProofFragilityClass::PF3,
+    ] {
         let mut decl = VerificationDeclaration::new("sched", VerificationTier::A);
         decl.spec = Some(FormalSpec {
             language: SpecLanguage::Why3,
@@ -8920,9 +8990,14 @@ fn caprights_derive_narrows() -> Result<(), &'static str> {
         cra::ObjectId(42),
         cra::TypeId(1),
         cra::Rights::Admin,
-        cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
+        cra::Bounds {
+            scope: "fs:/home/user".to_string(),
+            _sealed: (),
+        },
         1,
-        cra::Lifetime { expires_at_ns: 10_000 },
+        cra::Lifetime {
+            expires_at_ns: 10_000,
+        },
         5,
     );
     let derived = cra::derive(
@@ -8931,8 +9006,13 @@ fn caprights_derive_narrows() -> Result<(), &'static str> {
         cra::CapabilityId(7),
         cra::DeriveParams {
             rights: cra::Rights::Read,
-            bounds: cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
-            lifetime: cra::Lifetime { expires_at_ns: 5_000 },
+            bounds: cra::Bounds {
+                scope: "fs:/home/user".to_string(),
+                _sealed: (),
+            },
+            lifetime: cra::Lifetime {
+                expires_at_ns: 5_000,
+            },
             delegation_depth: 4,
         },
     )
@@ -8958,9 +9038,14 @@ fn caprights_rejects_amplification() -> Result<(), &'static str> {
             cra::ObjectId(42),
             cra::TypeId(1),
             cra::Rights::Admin,
-            cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
+            cra::Bounds {
+                scope: "fs:/home/user".to_string(),
+                _sealed: (),
+            },
             1,
-            cra::Lifetime { expires_at_ns: 10_000 },
+            cra::Lifetime {
+                expires_at_ns: 10_000,
+            },
             5,
         )
     };
@@ -8970,8 +9055,13 @@ fn caprights_rejects_amplification() -> Result<(), &'static str> {
         cra::CapabilityId(7),
         cra::DeriveParams {
             rights: cra::Rights::Write,
-            bounds: cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
-            lifetime: cra::Lifetime { expires_at_ns: 5_000 },
+            bounds: cra::Bounds {
+                scope: "fs:/home/user".to_string(),
+                _sealed: (),
+            },
+            lifetime: cra::Lifetime {
+                expires_at_ns: 5_000,
+            },
             delegation_depth: 4,
         },
     );
@@ -8989,16 +9079,21 @@ fn caprights_transfer_policy() -> Result<(), &'static str> {
         cra::ObjectId(42),
         cra::TypeId(1),
         cra::Rights::Admin,
-        cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
+        cra::Bounds {
+            scope: "fs:/home/user".to_string(),
+            _sealed: (),
+        },
         1,
-        cra::Lifetime { expires_at_ns: 10_000 },
+        cra::Lifetime {
+            expires_at_ns: 10_000,
+        },
         5,
     );
     if cra::transfer(&cap, cra::DomainId(2), false).is_ok() {
         return Err("transfer without grant policy should fail");
     }
-    let transferred = cra::transfer(&cap, cra::DomainId(2), true)
-        .map_err(|_| "operation failed")?;
+    let transferred =
+        cra::transfer(&cap, cra::DomainId(2), true).map_err(|_| "operation failed")?;
     if transferred.subject_domain != cra::DomainId(2) {
         return Err("transfer should change subject domain");
     }
@@ -9015,9 +9110,14 @@ fn caprights_revoke_stale() -> Result<(), &'static str> {
         cra::ObjectId(42),
         cra::TypeId(1),
         cra::Rights::Admin,
-        cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
+        cra::Bounds {
+            scope: "fs:/home/user".to_string(),
+            _sealed: (),
+        },
         1,
-        cra::Lifetime { expires_at_ns: 10_000 },
+        cra::Lifetime {
+            expires_at_ns: 10_000,
+        },
         5,
     );
     let (revoked, record) = cra::revoke(&cap, 9);
@@ -9042,8 +9142,7 @@ fn caprights_import_export() -> Result<(), &'static str> {
     if cra::import(&[], cra::DomainId(1), 1).is_ok() {
         return Err("import of empty record should fail");
     }
-    let imported = cra::import(b"v1", cra::DomainId(2), 7)
-        .map_err(|_| "operation failed")?;
+    let imported = cra::import(b"v1", cra::DomainId(2), 7).map_err(|_| "operation failed")?;
     if imported.handle.domain != cra::DomainId(2) {
         return Err("imported handle should bind to destination domain");
     }
@@ -9055,9 +9154,14 @@ fn caprights_import_export() -> Result<(), &'static str> {
         cra::ObjectId(42),
         cra::TypeId(1),
         cra::Rights::Admin,
-        cra::Bounds { scope: "fs:/home/user".to_string(), _sealed: () },
+        cra::Bounds {
+            scope: "fs:/home/user".to_string(),
+            _sealed: (),
+        },
         1,
-        cra::Lifetime { expires_at_ns: 10_000 },
+        cra::Lifetime {
+            expires_at_ns: 10_000,
+        },
         5,
     );
     if cra::export(&cap, false).is_ok() {
@@ -9173,10 +9277,8 @@ fn cap_xfer_rights_narrowing() -> Result<(), &'static str> {
 fn cap_xfer_rights_derived_incremented() -> Result<(), &'static str> {
     // Chain: READ|WRITE|EXECUTE|TRANSFER → READ|WRITE|TRANSFER (derived=1)
     // → READ|TRANSFER (derived=2).
-    let (mut proto, handle) = make_proto(
-        RIGHT_READ | RIGHT_WRITE | RIGHT_EXECUTE | RIGHT_TRANSFER,
-        0,
-    );
+    let (mut proto, handle) =
+        make_proto(RIGHT_READ | RIGHT_WRITE | RIGHT_EXECUTE | RIGHT_TRANSFER, 0);
     let out = ctp::transfer(
         &mut proto,
         handle,
@@ -9395,7 +9497,8 @@ fn cap_rev_propagates_to_derived() -> Result<(), &'static str> {
         0,
     ));
     proto.record_lineage(parent, child);
-    proto.revoke(parent, crp::RevocationReason::Explicit)
+    proto
+        .revoke(parent, crp::RevocationReason::Explicit)
         .map_err(|_| "revoke parent should succeed")?;
     assert!(proto.is_revoked(parent));
     assert!(proto.is_revoked(child));
@@ -9417,7 +9520,8 @@ fn cap_rev_propagates_to_transferred_copy() -> Result<(), &'static str> {
         0,
     ));
     proto.record_lineage(original, copy);
-    proto.revoke(original, crp::RevocationReason::Explicit)
+    proto
+        .revoke(original, crp::RevocationReason::Explicit)
         .map_err(|_| "revoke original should succeed")?;
     assert!(proto.is_revoked(copy));
     Ok(())
@@ -9447,10 +9551,12 @@ fn cap_rev_list_append_only_chained() -> Result<(), &'static str> {
         [0u8; 16],
         0,
     ));
-    proto.revoke(h1, crp::RevocationReason::Explicit)
+    proto
+        .revoke(h1, crp::RevocationReason::Explicit)
         .map_err(|_| "revoke h1 should succeed")?;
     let first_hash = proto.revocation_entries()[0].entry_hash;
-    proto.revoke(h2, crp::RevocationReason::Policy)
+    proto
+        .revoke(h2, crp::RevocationReason::Policy)
         .map_err(|_| "revoke h2 should succeed")?;
     assert_eq!(proto.revocation_list_len(), 2);
     // Merkle chain: second entry links back to the first (RFC-0039.5).
@@ -9465,7 +9571,8 @@ fn cap_rev_list_append_only_chained() -> Result<(), &'static str> {
 /// surface for CapRevoked events, RFC-0031).
 fn cap_rev_notification_recorded() -> Result<(), &'static str> {
     let (mut proto, handle) = make_rev_proto_revocable();
-    proto.revoke(handle, crp::RevocationReason::Compulsory)
+    proto
+        .revoke(handle, crp::RevocationReason::Compulsory)
         .map_err(|_| "revoke should succeed")?;
     assert!(proto.is_revoked(handle));
     assert_eq!(proto.revocation_list_len(), 1);
@@ -9476,7 +9583,8 @@ fn cap_rev_notification_recorded() -> Result<(), &'static str> {
 /// timestamp for a revoked capability.
 fn cap_rev_status_query() -> Result<(), &'static str> {
     let (mut proto, handle) = make_rev_proto_revocable();
-    proto.revoke(handle, crp::RevocationReason::Expired)
+    proto
+        .revoke(handle, crp::RevocationReason::Expired)
         .map_err(|_| "revoke should succeed")?;
     let status = proto.revocation_status(handle);
     assert!(status.is_some());
@@ -9500,15 +9608,19 @@ fn cap_rev_within_bound() -> Result<(), &'static str> {
 fn ctx_alloc_no_authority_no_capability() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
 
     // Authority capability without GRANT right -> denied.
     let bad_cap = aether_types::Capability {
@@ -9541,15 +9653,19 @@ fn ctx_alloc_no_authority_no_capability() -> Result<(), &'static str> {
 fn ctx_alloc_derivation_subset_rights() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     let grant = alloc
         .authority_mut()
         .allocate(
@@ -9608,15 +9724,19 @@ fn ctx_alloc_derivation_subset_rights() -> Result<(), &'static str> {
 fn ctx_alloc_numa_node_constraint() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
 
     let req = AllocRequest {
         authority_cap: aether_types::Capability {
@@ -9637,9 +9757,10 @@ fn ctx_alloc_numa_node_constraint() -> Result<(), &'static str> {
         rights: aether_types::Rights::READ,
         flags: 0,
     };
-    let grant = alloc.authority_mut().allocate(&req, 0).map_err(|_| {
-        "NUMA-constrained allocation failed"
-    })?;
+    let grant = alloc
+        .authority_mut()
+        .allocate(&req, 0)
+        .map_err(|_| "NUMA-constrained allocation failed")?;
     assert_eq!(grant.region.numa_node, 0);
 
     // Preference fallback flags a cross-node allocation event when the
@@ -9647,14 +9768,14 @@ fn ctx_alloc_numa_node_constraint() -> Result<(), &'static str> {
     let mut req_pref = req.clone();
     req_pref.numa_policy = NumaPolicy::Preferred(255); // node does not exist
     req_pref.numa_node = 255;
-    let _pref_grant = alloc.authority_mut().allocate(&req_pref, 0).map_err(|_| {
-        "preferred-node allocation failed"
-    })?;
-    assert!(alloc
-        .authority()
-        .events()
-        .iter()
-        .any(|e| matches!(e, aether_allocator_hierarchy::AllocEvent::CrossNodeAllocation { .. })));
+    let _pref_grant = alloc
+        .authority_mut()
+        .allocate(&req_pref, 0)
+        .map_err(|_| "preferred-node allocation failed")?;
+    assert!(alloc.authority().events().iter().any(|e| matches!(
+        e,
+        aether_allocator_hierarchy::AllocEvent::CrossNodeAllocation { .. }
+    )));
     let _ = _pref_grant;
     Ok(())
 }
@@ -9665,15 +9786,19 @@ fn ctx_alloc_numa_node_constraint() -> Result<(), &'static str> {
 fn ctx_alloc_fragmentation_event_and_lower_order_ok() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     alloc.authority_mut().set_fragmentation_threshold(0.0);
 
     let auth_cap = aether_types::Capability {
@@ -9697,19 +9822,27 @@ fn ctx_alloc_fragmentation_event_and_lower_order_ok() -> Result<(), &'static str
         flags: 0,
     };
 
-    let _first = alloc.authority_mut().allocate(&make_req(4096), 0).map_err(|_| "allocation failed")?;
+    let _first = alloc
+        .authority_mut()
+        .allocate(&make_req(4096), 0)
+        .map_err(|_| "allocation failed")?;
     // Threshold is 0.0, so any allocation should emit a fragmentation event.
-    let has_event = alloc.authority().events().iter().any(|e| matches!(
-        e,
-        aether_allocator_hierarchy::AllocEvent::FragmentationThresholdExceeded { .. }
-    ));
+    let has_event = alloc.authority().events().iter().any(|e| {
+        matches!(
+            e,
+            aether_allocator_hierarchy::AllocEvent::FragmentationThresholdExceeded { .. }
+        )
+    });
     if !has_event {
         return Err("fragmentation event was not emitted above threshold");
     }
 
     // A subsequent allocation that can be satisfied by a lower-order block is
     // not blocked by the fragmentation event.
-    let _second = alloc.authority_mut().allocate(&make_req(4096), 0).map_err(|_| "allocation failed")?;
+    let _second = alloc
+        .authority_mut()
+        .allocate(&make_req(4096), 0)
+        .map_err(|_| "allocation failed")?;
     Ok(())
 }
 
@@ -9718,15 +9851,19 @@ fn ctx_alloc_fragmentation_event_and_lower_order_ok() -> Result<(), &'static str
 fn ctx_alloc_region_ids_unique() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 64 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     let auth_cap = aether_types::Capability {
         object: aether_types::ObjectId(0),
         object_type: aether_types::ObjectType::Memory,
@@ -9749,7 +9886,10 @@ fn ctx_alloc_region_ids_unique() -> Result<(), &'static str> {
     };
     let mut seen = std::collections::HashSet::new();
     for _ in 0..10 {
-        let grant = alloc.authority_mut().allocate(&make_req(4096), 0).map_err(|_| "allocation failed")?;
+        let grant = alloc
+            .authority_mut()
+            .allocate(&make_req(4096), 0)
+            .map_err(|_| "allocation failed")?;
         if !seen.insert(grant.region.region_id) {
             return Err("region id was reused across allocations");
         }
@@ -9763,15 +9903,19 @@ fn ctx_alloc_region_ids_unique() -> Result<(), &'static str> {
 fn ctx_alloc_revocation_cascades_to_derived() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     let auth_cap = aether_types::Capability {
         object: aether_types::ObjectId(0),
         object_type: aether_types::ObjectType::Memory,
@@ -9840,15 +9984,19 @@ fn ctx_alloc_scheduler_hot_path_no_allocation() -> Result<(), &'static str> {
 fn ctx_alloc_dma_rejected_without_dma_zone() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Normal,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     let auth_cap = aether_types::Capability {
         object: aether_types::ObjectId(0),
         object_type: aether_types::ObjectType::Memory,
@@ -9881,15 +10029,19 @@ fn ctx_alloc_dma_rejected_without_dma_zone() -> Result<(), &'static str> {
 fn ctx_alloc_dma_revoke_invalidates_iommu() -> Result<(), &'static str> {
     let mut alloc = Allocator::new();
     alloc.authority_mut().install_boot_allocator(0x1000, 4096);
-    alloc.authority_mut().decommission_boot_allocator(0).map_err(|_| "boot allocator setup failed")?;
-    alloc.authority_mut().add_physical_region(
-        aether_allocator_hierarchy::PhysRegionDescriptor {
+    alloc
+        .authority_mut()
+        .decommission_boot_allocator(0)
+        .map_err(|_| "boot allocator setup failed")?;
+    alloc
+        .authority_mut()
+        .add_physical_region(aether_allocator_hierarchy::PhysRegionDescriptor {
             base_paddr: 0,
             size_bytes: 16 * 1024 * 1024,
             zone: Zone::Dma,
             numa_node: 0,
-        },
-    ).map_err(|_| "physical region registration failed")?;
+        })
+        .map_err(|_| "physical region registration failed")?;
     let auth_cap = aether_types::Capability {
         object: aether_types::ObjectId(0),
         object_type: aether_types::ObjectType::Memory,
@@ -9924,18 +10076,21 @@ fn ctx_alloc_dma_revoke_invalidates_iommu() -> Result<(), &'static str> {
         .revoke_dma(grant.region.region_id, 0)
         .map_err(|_| "dma revoke failed")?;
     assert!(!alloc.authority().iommu_valid(grant.region.region_id));
-    assert!(alloc
-        .authority()
-        .events()
-        .iter()
-        .any(|e| matches!(e, aether_allocator_hierarchy::AllocEvent::DmaRevoked { .. })));
+    assert!(
+        alloc
+            .authority()
+            .events()
+            .iter()
+            .any(|e| matches!(e, aether_allocator_hierarchy::AllocEvent::DmaRevoked { .. }))
+    );
     Ok(())
 }
 
 /// CTX-DRIVER-001 (RFC-DRIVER-001): mandatory lifecycle path reaches Operating.
 fn ctx_driver_lifecycle_mandatory_path() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -9951,24 +10106,36 @@ fn ctx_driver_lifecycle_mandatory_path() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Discovered {
         return Err("expected Discovered state");
     }
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Loaded {
         return Err("expected Loaded state");
     }
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Initialised {
         return Err("expected Initialised state");
     }
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Operating {
         return Err("expected Operating state");
     }
@@ -9978,7 +10145,8 @@ fn ctx_driver_lifecycle_mandatory_path() -> Result<(), &'static str> {
 /// CTX-DRIVER-002 (RFC-DRIVER-001): a driver cannot be initialised before it is loaded.
 fn ctx_driver_capability_not_declared_rejected() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -9989,7 +10157,8 @@ fn ctx_driver_capability_not_declared_rejected() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
     match fw.initialise_driver(driver_id, NOW_NS) {
         Err(DriverError::InvalidTransition) => Ok(()),
@@ -10000,7 +10169,8 @@ fn ctx_driver_capability_not_declared_rejected() -> Result<(), &'static str> {
 /// CTX-DRIVER-003 (RFC-DRIVER-001): drivers are never granted CAP_IOMMU_CONFIG.
 fn ctx_driver_iommu_config_not_granted() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "iommu-driver".into(),
@@ -10016,9 +10186,11 @@ fn ctx_driver_iommu_config_not_granted() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
     match fw.initialise_driver(driver_id, NOW_NS) {
         Err(DriverError::IommuConfigNotGranted) => Ok(()),
         _ => Err("CAP_IOMMU_CONFIG was granted to a driver"),
@@ -10028,7 +10200,8 @@ fn ctx_driver_iommu_config_not_granted() -> Result<(), &'static str> {
 /// CTX-DRIVER-004 (RFC-DRIVER-001): faulting a driver suspends its capabilities.
 fn ctx_driver_fault_suspends_capabilities() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10044,17 +10217,26 @@ fn ctx_driver_fault_suspends_capabilities() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    let count_before = fw.driver_capability_count(driver_id).map_err(|_| "capability count failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    let count_before = fw
+        .driver_capability_count(driver_id)
+        .map_err(|_| "capability count failed")?;
     if count_before == 0 {
         return Err("expected at least one granted capability");
     }
-    fw.fault_driver(driver_id, NOW_NS).map_err(|_| "fault_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.fault_driver(driver_id, NOW_NS)
+        .map_err(|_| "fault_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Faulted {
         return Err("expected Faulted state");
     }
@@ -10067,7 +10249,8 @@ fn ctx_driver_fault_suspends_capabilities() -> Result<(), &'static str> {
 /// CTX-DRIVER-005 (RFC-DRIVER-001): unloading a driver revokes all capabilities.
 fn ctx_driver_unload_revokes_all_capabilities() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10083,13 +10266,20 @@ fn ctx_driver_unload_revokes_all_capabilities() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    fw.unload_driver(driver_id, NOW_NS).map_err(|_| "unload_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    fw.unload_driver(driver_id, NOW_NS)
+        .map_err(|_| "unload_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Unloaded {
         return Err("expected Unloaded state");
     }
@@ -10102,7 +10292,8 @@ fn ctx_driver_unload_revokes_all_capabilities() -> Result<(), &'static str> {
 /// CTX-DRIVER-006 (RFC-DRIVER-001): removing a device faults its driver.
 fn ctx_driver_device_removal_faults_driver() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10118,13 +10309,20 @@ fn ctx_driver_device_removal_faults_driver() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    fw.remove_device(device_id, NOW_NS).map_err(|_| "remove_device failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    fw.remove_device(device_id, NOW_NS)
+        .map_err(|_| "remove_device failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Faulted {
         return Err("expected Faulted state after device removal");
     }
@@ -10134,7 +10332,8 @@ fn ctx_driver_device_removal_faults_driver() -> Result<(), &'static str> {
 /// CTX-DRIVER-007 (RFC-DRIVER-001): suspend then resume restores Operating state.
 fn ctx_driver_suspend_then_resume_restores() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10150,18 +10349,28 @@ fn ctx_driver_suspend_then_resume_restores() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    fw.suspend_driver(driver_id, NOW_NS).map_err(|_| "suspend_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    fw.suspend_driver(driver_id, NOW_NS)
+        .map_err(|_| "suspend_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Suspended {
         return Err("expected Suspended state");
     }
-    fw.resume_driver(driver_id, NOW_NS).map_err(|_| "resume_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.resume_driver(driver_id, NOW_NS)
+        .map_err(|_| "resume_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Operating {
         return Err("expected Operating state after resume");
     }
@@ -10171,13 +10380,17 @@ fn ctx_driver_suspend_then_resume_restores() -> Result<(), &'static str> {
 /// CTX-DRIVER-008 (RFC-DRIVER-001): cyclic dependencies are detected.
 fn ctx_driver_cyclic_dependency_detected() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_a = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_a = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let driver_a = fw.discover_driver(device_a, default_manifest(), NOW_NS)
+    let driver_a = fw
+        .discover_driver(device_a, default_manifest(), NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    let device_b = fw.add_device(0x2, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_b = fw
+        .add_device(0x2, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let driver_b = fw.discover_driver(device_b, default_manifest(), NOW_NS)
+    let driver_b = fw
+        .discover_driver(device_b, default_manifest(), NOW_NS)
         .map_err(|_| "discover_driver failed")?;
     fw.declare_dependency(driver_a, driver_b);
     fw.declare_dependency(driver_b, driver_a);
@@ -10192,11 +10405,14 @@ fn ctx_driver_cyclic_dependency_detected() -> Result<(), &'static str> {
 /// CTX-DRIVER-009 (RFC-DRIVER-001): unsatisfied dependencies block initialisation.
 fn ctx_driver_dependency_ordering_before_initialise() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let driver_a = fw.discover_driver(device_id, default_manifest(), NOW_NS)
+    let driver_a = fw
+        .discover_driver(device_id, default_manifest(), NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_a, NOW_NS).map_err(|_| "load_driver failed")?;
+    fw.load_driver(driver_a, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
     fw.declare_dependency(driver_a, ObjectId(999));
     match fw.initialise_driver(driver_a, NOW_NS) {
         Err(DriverError::DependencyUnsatisfied) => Ok(()),
@@ -10207,13 +10423,19 @@ fn ctx_driver_dependency_ordering_before_initialise() -> Result<(), &'static str
 /// CTX-DRIVER-010 (RFC-DRIVER-001): hot-plugged devices are isolated until assigned.
 fn ctx_driver_hot_plug_new_device_isolated() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_a = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_a = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let _ = fw.discover_driver(device_a, default_manifest(), NOW_NS)
+    let _ = fw
+        .discover_driver(device_a, default_manifest(), NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    let device_b = fw.add_device(0x2, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_b = fw
+        .add_device(0x2, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let record_b = fw.devices().device(device_b).ok_or("device not registered")?;
+    let record_b = fw
+        .devices()
+        .device(device_b)
+        .ok_or("device not registered")?;
     if record_b.driver_assigned.is_some() {
         return Err("hot-plugged device was pre-assigned a driver");
     }
@@ -10224,7 +10446,8 @@ fn ctx_driver_hot_plug_new_device_isolated() -> Result<(), &'static str> {
 fn ctx_driver_fault_recovery_exceeds_retries_unloads() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
     fw.set_max_recovery_retries(1);
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10240,22 +10463,34 @@ fn ctx_driver_fault_recovery_exceeds_retries_unloads() -> Result<(), &'static st
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
     // First fault + recovery: within retry budget, returns to Operating.
-    fw.fault_driver(driver_id, NOW_NS).map_err(|_| "fault_driver failed")?;
-    fw.recover_driver(driver_id, NOW_NS).map_err(|_| "recover_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.fault_driver(driver_id, NOW_NS)
+        .map_err(|_| "fault_driver failed")?;
+    fw.recover_driver(driver_id, NOW_NS)
+        .map_err(|_| "recover_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Operating {
         return Err("expected Operating after first recovery");
     }
     // Second fault + recovery: retry budget exhausted, unloads instead.
-    fw.fault_driver(driver_id, NOW_NS).map_err(|_| "fault_driver failed")?;
-    fw.recover_driver(driver_id, NOW_NS).map_err(|_| "recover_driver failed")?;
-    let state = fw.driver_state(driver_id).map_err(|_| "driver state lookup failed")?;
+    fw.fault_driver(driver_id, NOW_NS)
+        .map_err(|_| "fault_driver failed")?;
+    fw.recover_driver(driver_id, NOW_NS)
+        .map_err(|_| "recover_driver failed")?;
+    let state = fw
+        .driver_state(driver_id)
+        .map_err(|_| "driver state lookup failed")?;
     if state != DriverLifecycleState::Unloaded {
         return Err("expected Unloaded after recovery retries exhausted");
     }
@@ -10265,7 +10500,8 @@ fn ctx_driver_fault_recovery_exceeds_retries_unloads() -> Result<(), &'static st
 /// CTX-DRIVER-012 (RFC-DRIVER-001): granted capability count matches manifest.
 fn ctx_driver_derive_narrows_parent_grant() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
     let manifest = DriverManifest {
         name: "test-driver".into(),
@@ -10289,12 +10525,18 @@ fn ctx_driver_derive_narrows_parent_grant() -> Result<(), &'static str> {
         dependencies: Vec::new(),
         flags: DriverFlags::HOTPLUG,
     };
-    let driver_id = fw.discover_driver(device_id, manifest, NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, manifest, NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
-    fw.initialise_driver(driver_id, NOW_NS).map_err(|_| "initialise_driver failed")?;
-    fw.declare_ready(driver_id, NOW_NS).map_err(|_| "declare_ready failed")?;
-    let count = fw.driver_capability_count(driver_id).map_err(|_| "capability count failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
+    fw.initialise_driver(driver_id, NOW_NS)
+        .map_err(|_| "initialise_driver failed")?;
+    fw.declare_ready(driver_id, NOW_NS)
+        .map_err(|_| "declare_ready failed")?;
+    let count = fw
+        .driver_capability_count(driver_id)
+        .map_err(|_| "capability count failed")?;
     if count != 2 {
         return Err("granted capability count does not match manifest declarations");
     }
@@ -10304,11 +10546,14 @@ fn ctx_driver_derive_narrows_parent_grant() -> Result<(), &'static str> {
 /// CTX-DRIVER-013 (RFC-DRIVER-001): lifecycle transitions emit events.
 fn ctx_driver_lifecycle_events_emitted() -> Result<(), &'static str> {
     let mut fw = DriverFramework::new();
-    let device_id = fw.add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
+    let device_id = fw
+        .add_device(0x1, 0x10ec, 0x8168, 1, 1, 1, 0, NOW_NS)
         .map_err(|_| "add_device failed")?;
-    let driver_id = fw.discover_driver(device_id, default_manifest(), NOW_NS)
+    let driver_id = fw
+        .discover_driver(device_id, default_manifest(), NOW_NS)
         .map_err(|_| "discover_driver failed")?;
-    fw.load_driver(driver_id, NOW_NS).map_err(|_| "load_driver failed")?;
+    fw.load_driver(driver_id, NOW_NS)
+        .map_err(|_| "load_driver failed")?;
     if fw.events().event_count() == 0 {
         return Err("expected lifecycle events to be emitted");
     }

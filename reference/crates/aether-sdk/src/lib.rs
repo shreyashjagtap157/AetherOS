@@ -7,7 +7,7 @@
 #![no_std]
 #![allow(missing_docs)]
 
-use aether_runtime_abi::{dispatch_syscall, SyscallError, SyscallResult, SYS_TIME_NS, SYS_WRITE};
+use aether_runtime_abi::{SYS_TIME_NS, SYS_WRITE, SyscallError, SyscallResult, dispatch_syscall};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct TraceSpan {
