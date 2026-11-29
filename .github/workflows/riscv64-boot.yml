@@ -86,6 +86,8 @@ jobs:
           test "$entry" = "0x80200000" || { echo "bad entry $entry"; exit 1; }
           if [ ! -s boot.log ]; then echo "no console output"; exit 1; fi
           if ! grep -q "hello" boot.log; then echo "kernel marker missing"; cat boot.log; exit 1; fi
+          if ! grep -q "sv39 satp active" boot.log; then echo "sv39 marker missing"; cat boot.log; exit 1; fi
+          if ! grep -q "measured-boot sha256 ok" boot.log; then echo "measured-boot marker missing"; cat boot.log; exit 1; fi
           exit_code=$(cut -d= -f2 boot.status)
           case "$exit_code" in
             0)
