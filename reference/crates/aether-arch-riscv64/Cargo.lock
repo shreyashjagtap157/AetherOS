@@ -9,6 +9,7 @@ dependencies = [
  "aether-crypto",
  "aether-runtime-abi",
  "aether-sv39-mmu",
+ "aether-virtio-drivers",
  "aether-watchdog",
 ]
 
@@ -22,6 +23,10 @@ version = "0.1.0"
 
 [[package]]
 name = "aether-sv39-mmu"
+version = "0.1.0"
+
+[[package]]
+name = "aether-virtio-drivers"
 version = "0.1.0"
 
 [[package]]
