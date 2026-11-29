@@ -1,0 +1,10 @@
+{
+  "schema": "aetheros-release-manifest/v1",
+  "artifacts": [
+    {
+      "name": "sbom.cdx.json",
+      "path": "docs/generated/sbom.cdx.json",
+      "sha256": "925f1d01d40a547f29265c61c0a0950dd1b515b1861bd2f5f2a96651e73e782d"
+    }
+  ]
+}
