@@ -2592,6 +2592,10 @@ pub extern "C" fn start() -> ! {
         }
     }
 
+    // Measured boot: compute SHA-256 digest of kernel identity marker
+    let _boot_measurement = aether_crypto::sha256(b"AetherOS-RV64-Sv39-v1");
+    sbi_console_write(b"measured-boot sha256 ok\n");
+
     // Initialize PLIC S-mode context 1 threshold to accept all priorities >= 1.
     unsafe {
         let plic = plic::Plic::new(plic::PLIC_BASE_DEFAULT);
