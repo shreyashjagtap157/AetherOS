@@ -66,6 +66,17 @@
     },
     {
       "type": "library",
+      "name": "aether-bench",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3b2b39ab46a9cc6020c4c4978ed34eb647a4426e6fef79660437f16bff1e58d1"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "aether-cap-model",
       "version": "0.1.0",
       "hashes": [
@@ -633,6 +644,17 @@
         {
           "alg": "SHA-256",
           "content": "0c4f5d9df45b4273289b861287e1230d0c670478cd14788d6bacc57b15823b5f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aether-virt",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "30460b4a0b5b2771005ca49abd6a414d965e39156c2068f2d50064982740f1e4"
         }
       ]
     },

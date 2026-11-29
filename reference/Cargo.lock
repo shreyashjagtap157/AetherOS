@@ -45,6 +45,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-bench"
+version = "0.1.0"
+dependencies = [
+ "aether-crypto",
+ "aether-sv39-mmu",
+]
+
+[[package]]
 name = "aether-cap-model"
 version = "0.1.0"
 dependencies = [
@@ -444,6 +452,10 @@ version = "0.1.0"
 
 [[package]]
 name = "aether-verif-model"
+version = "0.1.0"
+
+[[package]]
+name = "aether-virt"
 version = "0.1.0"
 
 [[package]]

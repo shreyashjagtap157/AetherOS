@@ -61,6 +61,8 @@ members = [
     "crates/aether-sdk",
     "crates/aether-settings",
     "crates/aether-fuzz",
+    "crates/aether-virt",
+    "crates/aether-bench",
 ]
 resolver = "3"
 
