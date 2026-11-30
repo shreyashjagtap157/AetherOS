@@ -22,6 +22,8 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
+      - name: Validate document authority metadata
+        run: python3 docs/tools/verify-authority.py
       - name: Validate repository
         shell: bash
         run: |
