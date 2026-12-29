@@ -1,0 +1,117 @@
+name: RISC-V64 Boot Qualification
+
+on:
+  push:
+    branches: [main, 'kilo/*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: riscv64-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qemu-riscv64-boot:
+    name: RV64 QEMU virt boot qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+          target: riscv64gc-unknown-none-elf
+      - name: Install QEMU RISC-V64 emulator
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y qemu-system-misc
+          qemu-system-riscv64 --version | head -n 1
+      - name: Build RV64 boot checkpoint payload
+        run: cargo build --release --target riscv64gc-unknown-none-elf -v
+        working-directory: reference/crates/aether-arch-riscv64
+      - name: Verify ELF format and header
+        run: |
+          ARTIFACT=target/riscv64gc-unknown-none-elf/release/aether-arch-riscv64
+          test -s "$ARTIFACT" || { echo "missing or empty ELF"; exit 1; }
+          magic=$(head -c 4 "$ARTIFACT")
+          test "$magic" = $'\x7fELF' || { echo "not an ELF: $magic"; exit 1; }
+          machine=$(od -An -tu2 -j18 -N2 "$ARTIFACT" | tr -d ' ')
+          test "$machine" = "243" || { echo "not RISC-V (machine=$machine)"; exit 1; }
+          type=$(od -An -tu2 -j16 -N2 "$ARTIFACT" | tr -d ' ')
+          test "$type" = "2" || { echo "not ET_EXEC (type=$type)"; exit 1; }
+          entry=$(od -An -tx1 -j24 -N4 "$ARTIFACT" | tr -d ' ')
+          entry=$(echo "$entry" | sed 's/\(..\)\(..\)\(..\)\(..\)/\4\3\2\1/')
+          entry="0x$entry"
+          test "$entry" = "0x80200000" || { echo "bad entry $entry"; exit 1; }
+          echo "ELF OK: entry=$entry machine=$machine type=$type"
+        working-directory: reference/crates/aether-arch-riscv64
+      - name: Boot QEMU virt RISC-V64 with OpenSBI payload
+        id: boot
+        timeout-minutes: 10
+        run: |
+          ARTIFACT=target/riscv64gc-unknown-none-elf/release/aether-arch-riscv64
+          set +e
+          timeout --signal=TERM --kill-after=5s 60s qemu-system-riscv64 \
+            -machine virt \
+            -m 128M \
+            -bios default \
+            -kernel "$ARTIFACT" \
+            -nographic \
+            -serial stdio \
+            -monitor none \
+            > boot.log 2>&1
+          qemu_status=$?
+          set -e
+          printf 'exit=%s\n' "$qemu_status" > boot.status
+          cp boot.log boot.log.txt
+        working-directory: reference/crates/aether-arch-riscv64
+      - name: Validate boot result
+        run: |
+          ARTIFACT=target/riscv64gc-unknown-none-elf/release/aether-arch-riscv64
+          echo "=== boot.log ==="
+          cat boot.log || true
+          echo "=== end boot.log ==="
+          if ! test -s "$ARTIFACT"; then echo "ARTIFACT missing"; exit 1; fi
+          if ! head -c 4 "$ARTIFACT" | grep -q $'\x7fELF'; then echo "not ELF"; exit 1; fi
+          if ! od -An -tu2 -j18 -N2 "$ARTIFACT" | tr -d ' ' | grep -q 243; then echo "not RISC-V"; exit 1; fi
+          if ! od -An -tu2 -j16 -N2 "$ARTIFACT" | tr -d ' ' | grep -q 2; then echo "not ET_EXEC"; exit 1; fi
+          entry=$(od -An -tx1 -j24 -N4 "$ARTIFACT" | tr -d ' ')
+          entry=$(echo "$entry" | sed 's/\(..\)\(..\)\(..\)\(..\)/\4\3\2\1/')
+          entry="0x$entry"
+          test "$entry" = "0x80200000" || { echo "bad entry $entry"; exit 1; }
+          if [ ! -s boot.log ]; then echo "no console output"; exit 1; fi
+          if ! grep -q "hello" boot.log; then echo "kernel marker missing"; cat boot.log; exit 1; fi
+          if ! grep -q "sv39 satp active" boot.log; then echo "sv39 marker missing"; cat boot.log; exit 1; fi
+          if ! grep -q "measured-boot sha256 ok" boot.log; then echo "measured-boot marker missing"; cat boot.log; exit 1; fi
+          exit_code=$(cut -d= -f2 boot.status)
+          case "$exit_code" in
+            0)
+              echo "QEMU exited cleanly after emitting the boot marker."
+              ;;
+            124)
+              echo "QEMU reached the expected 60-second observation timeout after emitting the boot marker."
+              ;;
+            *)
+              echo "unexpected QEMU exit status: $exit_code"
+              cat boot.log
+              exit 1
+              ;;
+          esac
+          echo "boot marker and bounded QEMU execution verified"
+        working-directory: reference/crates/aether-arch-riscv64
+      - name: Upload boot evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: riscv64-boot-evidence-${{ github.sha }}
+          path: |
+            reference/crates/aether-arch-riscv64/target/riscv64gc-unknown-none-elf/release/aether-arch-riscv64
+            reference/crates/aether-arch-riscv64/boot.log
+            reference/crates/aether-arch-riscv64/boot.log.txt
+            reference/crates/aether-arch-riscv64/boot.status
+          retention-days: 30

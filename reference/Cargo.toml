@@ -1,0 +1,81 @@
+[workspace]
+exclude = ["crates/aether-arch-riscv64"]
+members = [
+    "crates/aether-types",
+    "crates/aether-cap-model",
+    "crates/aether-capspace",
+    "crates/aether-state-model",
+    "crates/aether-cts-runner",
+    "crates/aether-sched-model",
+    "crates/aether-dispatch-model",
+    "crates/aether-exec-domain-model",
+    "crates/aether-event-model",
+    "crates/aether-address-space-model",
+    "crates/aether-audit-log",
+    "crates/aether-diagnostic-query",
+    "crates/aether-interrupt-model",
+    "crates/aether-mediation-model",
+    "crates/aether-object-identity",
+    "crates/aether-integrity-model",
+    "crates/aether-lifecycle-model",
+    "crates/aether-kv-projection",
+    "crates/aether-message-format",
+    "crates/aether-endpoint-model",
+    "crates/aether-routing-model",
+    "crates/aether-cap-token",
+    "crates/aether-cap-transfer-protocol",
+    "crates/aether-cap-revocation-protocol",
+    "crates/aether-cap-rights-algebra",
+    "crates/aether-capability-transfer",
+    "crates/aether-allocator-hierarchy",
+    "crates/aether-driver-framework",
+    "crates/aether-sync-model",
+    "crates/aether-stream-model",
+    "crates/aether-verif-model",
+    "crates/aether-obj-projection",
+    "crates/aether-posix-projection",
+    "crates/aether-storage-model",
+    "crates/aether-storage-provider",
+    "crates/aether-trace-model",
+    "crates/aether-transaction-model",
+    "crates/aether-replay-model",
+    "crates/aether-runtime-model",
+    "crates/aether-shell-model",
+    "crates/aether-time-model",
+    "crates/aether-update-model",
+    "crates/aether-comp-model",
+    "crates/aether-virtio-net-test",
+    "crates/aether-elf-loader",
+    "crates/aether-sv39-mmu",
+    "crates/aether-compositor",
+    "crates/aether-hal",
+    "crates/aether-installer",
+    "crates/aether-crypto",
+    "crates/aether-virtio-drivers",
+    "crates/aether-arch-x86_64",
+    "crates/aether-arch-aarch64",
+    "crates/aether-runtime-abi",
+    "crates/aether-watchdog",
+    "crates/aether-pkg",
+    "crates/aether-smp",
+    "crates/aether-power",
+    "crates/aether-sdk",
+    "crates/aether-settings",
+    "crates/aether-fuzz",
+    "crates/aether-virt",
+    "crates/aether-bench",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

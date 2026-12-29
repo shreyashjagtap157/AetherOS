@@ -1,0 +1,53 @@
+[package]
+name = "aether-cts-runner"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aether-comp-model = { path = "../aether-comp-model" }
+aether-cap-model = { path = "../aether-cap-model" }
+aether-capspace = { path = "../aether-capspace" }
+aether-mediation-model = { path = "../aether-mediation-model" }
+aether-exec-domain-model = { path = "../aether-exec-domain-model" }
+aether-event-model = { path = "../aether-event-model" }
+aether-interrupt-model = { path = "../aether-interrupt-model" }
+aether-obj-projection = { path = "../aether-obj-projection" }
+aether-object-identity = { path = "../aether-object-identity" }
+aether-integrity-model = { path = "../aether-integrity-model" }
+aether-kv-projection = { path = "../aether-kv-projection" }
+aether-lifecycle-model = { path = "../aether-lifecycle-model" }
+aether-message-format = { path = "../aether-message-format" }
+aether-endpoint-model = { path = "../aether-endpoint-model" }
+aether-routing-model = { path = "../aether-routing-model" }
+aether-cap-token = { path = "../aether-cap-token" }
+aether-cap-transfer-protocol = { path = "../aether-cap-transfer-protocol" }
+aether-cap-revocation-protocol = { path = "../aether-cap-revocation-protocol" }
+aether-cap-rights-algebra = { path = "../aether-cap-rights-algebra" }
+aether-allocator-hierarchy = { path = "../aether-allocator-hierarchy" }
+aether-driver-framework = { path = "../aether-driver-framework" }
+aether-capability-transfer = { path = "../aether-capability-transfer" }
+aether-sync-model = { path = "../aether-sync-model" }
+aether-stream-model = { path = "../aether-stream-model" }
+aether-verif-model = { path = "../aether-verif-model" }
+aether-time-model = { path = "../aether-time-model" }
+aether-address-space-model = { path = "../aether-address-space-model" }
+aether-audit-log = { path = "../aether-audit-log" }
+aether-diagnostic-query = { path = "../aether-diagnostic-query" }
+aether-state-model = { path = "../aether-state-model" }
+aether-sched-model = { path = "../aether-sched-model" }
+aether-dispatch-model = { path = "../aether-dispatch-model" }
+aether-posix-projection = { path = "../aether-posix-projection" }
+aether-storage-model = { path = "../aether-storage-model" }
+aether-storage-provider = { path = "../aether-storage-provider" }
+aether-trace-model = { path = "../aether-trace-model" }
+aether-transaction-model = { path = "../aether-transaction-model" }
+aether-replay-model = { path = "../aether-replay-model" }
+aether-runtime-model = { path = "../aether-runtime-model" }
+aether-update-model = { path = "../aether-update-model" }
+aether-shell-model = { path = "../aether-shell-model" }
+aether-types = { path = "../aether-types" }
+
+[lints]
+workspace = true
