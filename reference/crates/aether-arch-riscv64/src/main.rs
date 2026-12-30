@@ -3357,6 +3357,17 @@ pub extern "C" fn start() -> ! {
     sbi_console_write(b"stvec+sie+sstatus set\n");
     sbi_console_write(b"hello from kernel\n");
 
+    // Attempt VirtIO block init immediately after PCIe scan, before MMU setup,
+    // to test if the device responds to MMIO reads right after BAR0 programming.
+    unsafe {
+        if virtio_blk_init() {
+            VIRTIO_BLOCK_READY = true;
+            sbi_console_write(b"VirtIO block: Using real block device\n");
+        } else {
+            sbi_console_write(b"VirtIO block: No device, using RAM disk\n");
+        }
+    }
+
     // Initialize Sv39 virtual memory: identity-map kernel RAM (0x8000_0000..0x8800_0000
     // in 2 MiB megapages) and MMIO (CLINT, PLIC, VirtIO/UART) and activate satp.
     unsafe {
@@ -3486,16 +3497,6 @@ pub extern "C" fn start() -> ! {
         sbi_console_putchar(b);
     }
     sbi_console_write(b"\n");
-
-    // Initialize VirtIO block device if present.
-    unsafe {
-        if virtio_blk_init() {
-            VIRTIO_BLOCK_READY = true;
-            sbi_console_write(b"VirtIO block: Using real block device\n");
-        } else {
-            sbi_console_write(b"VirtIO block: No device, using RAM disk\n");
-        }
-    }
 
     // Initialize VirtIO network device if present.
     unsafe {
