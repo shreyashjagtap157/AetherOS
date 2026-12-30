@@ -3332,8 +3332,7 @@ pub extern "C" fn start() -> ! {
         core::arch::asm!("mv {}, a1", out(reg) fdt_ptr, options(nomem));
     }
     unsafe {
-        // Discover virtio devices from the firmware Device Tree, then fall back
-        // to PCIe ECAM scanning (QEMU `virt` places virtio devices on PCI).
+        // Discover virtio devices from the firmware Device Tree.
         let mut devices = [(0usize, VirtioDevType::Unknown); MAX_VIRTIO_DEVICES];
         let mut dtb_count = 0usize;
         if let Ok(count) = discover_virtio_devices(fdt_ptr, &mut devices) {
@@ -3344,22 +3343,6 @@ pub extern "C" fn start() -> ! {
         let total = dtb_count.max(pcie_count);
         for i in 0..total {
             let (base, dev_type) = devices[i];
-            // Print discovered device address for debug
-            let mut buf = [0u8; 10];
-            let mut b = base;
-            for j in (0..8).rev() {
-                buf[j] = match b & 0xF {
-                    0..=9 => b'0' + (b & 0xF) as u8,
-                    10..=15 => b'a' + (b & 0xF - 10) as u8,
-                    _ => b'?',
-                };
-                b >>= 4;
-            }
-            sbi_console_write(b"VirtIO dev @ 0x");
-            sbi_console_write(&buf);
-            sbi_console_write(b" type ");
-            sbi_console_write(if dev_type == VirtioDevType::Block { b"block" } else if dev_type == VirtioDevType::Net { b"net" } else { b"unknown" });
-            sbi_console_write(b"\n");
             match dev_type {
                 VirtioDevType::Block => VIRTIO_BLOCK_MMIO = base,
                 VirtioDevType::Net => VIRTIO_NET_MMIO = base,
@@ -3611,55 +3594,33 @@ unsafe fn pcie_read_config(bus: u8, dev: u8, func: u8, offset: u16) -> u32 {
 }
 
 /// Scan PCIe bus 0 for VirtIO devices (vendor ID 0x1AF4).
+/// QEMU `virt` for RISC-V places virtio devices on PCI bus 0.
 /// Writes discovered MMIO base addresses (from BAR0) and device types into `out`.
 /// Returns the number of devices written.
 unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
     let mut count: usize = 0;
-    for bus in 1..2u8 {
-        for dev in 0..32u8 {
-            for func in 0..8u8 {
-                let vendor_id = pcie_read_config(bus, dev, func, 0x00) as u16;
-                if vendor_id == 0xFFFF || vendor_id == 0x0000 {
-                    continue;
-                }
-                // Print ALL devices found on bus 1 for debug
-                let mut vbuf = [0u8; 4];
-                let mut v = vendor_id as u32;
-                for j in (0..4).rev() {
-                    vbuf[j] = match v & 0xF {
-                        0..=9 => b'0' + (v & 0xF) as u8,
-                        10..=15 => b'a' + (v & 0xF - 10) as u8,
-                        _ => b'?',
-                    };
-                    v >>= 4;
-                }
-                sbi_console_write(b"PCIe bus1 dev=");
-                let mut dbuf = [0u8; 2];
-                dbuf[0] = if dev < 10 { b'0' + dev } else { b'a' + dev - 10 };
-                dbuf[1] = b' ';
-                sbi_console_write(&dbuf);
-                sbi_console_write(b"vendor=0x");
-                sbi_console_write(&vbuf);
-                sbi_console_write(b"\n");
-                if vendor_id != PCI_VENDOR_ID_VIRTIO {
-                    continue;
-                }
-                let bar0 = pcie_read_config(bus, dev, func, 0x10);
-                let mmio_base = (bar0 & !0xF) as usize;
-                if mmio_base == 0 || mmio_base == 0xFFFF_FFFF {
-                    continue;
-                }
-                let device_id = (pcie_read_config(bus, dev, func, 0x00) >> 16) as u16;
-                let dev_type = match device_id {
-                    0x1000 => VirtioDevType::Block,
-                    0x1001 => VirtioDevType::Net,
-                    _ => VirtioDevType::Unknown,
-                };
-                if count < out.len() {
-                    out[count] = (mmio_base, dev_type);
-                    count += 1;
-                }
-            }
+    for dev in 0..32u8 {
+        let vendor_id = pcie_read_config(0, dev, 0, 0x00) as u16;
+        if vendor_id == 0xFFFF || vendor_id == 0x0000 {
+            continue;
+        }
+        if vendor_id != PCI_VENDOR_ID_VIRTIO {
+            continue;
+        }
+        let bar0 = pcie_read_config(0, dev, 0, 0x10);
+        let mmio_base = (bar0 & !0xF) as usize;
+        if mmio_base == 0 || mmio_base == 0xFFFF_FFFF {
+            continue;
+        }
+        let device_id = (pcie_read_config(0, dev, 0, 0x00) >> 16) as u16;
+        let dev_type = match device_id {
+            0x1000 => VirtioDevType::Block,
+            0x1001 => VirtioDevType::Net,
+            _ => VirtioDevType::Unknown,
+        };
+        if count < out.len() {
+            out[count] = (mmio_base, dev_type);
+            count += 1;
         }
     }
     count
