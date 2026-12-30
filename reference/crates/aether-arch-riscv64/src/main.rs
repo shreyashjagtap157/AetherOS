@@ -3892,7 +3892,8 @@ const VQ_DESC_TABLE: u64 = 0x2000_1000; // 16 entries × 16 bytes = 256 bytes
 const VQ_AVAIL_RING: u64 = 0x2000_1100; // avail ring
 const VQ_USED_RING: u64 = 0x2000_1200; // used ring
 const BLK_REQ_HEADER: u64 = 0x2000_1300; // block request header (12 bytes)
-const BLK_DATA_BUFFER: u64 = 0x2000_1400; // 512-byte data buffer
+const BLK_DATA_BUFFER: u64 = 0x2000_1400; // 512-byte data + 1-byte status
+const BLK_DATA_BUFFER_SIZE: usize = VIRTIO_BLK_SECTOR_SIZE + 1;
 
 const VQ_SIZE: usize = 16;
 
@@ -4166,11 +4167,12 @@ unsafe fn virtio_blk_read_sector(sector: u64, buf: &mut [u8]) -> bool {
         next: 1,
     });
 
-    // Descriptor 1: data buffer (device writes data into it for READ)
+    // Descriptor 1: data buffer (device writes data into it for READ, then
+    // writes the 1-byte status after the data)
     let d1 = desc_base.add(1);
     d1.write(VirtioDesc {
         addr: BLK_DATA_BUFFER,
-        len: VIRTIO_BLK_SECTOR_SIZE as u32,
+        len: BLK_DATA_BUFFER_SIZE as u32,
         flags: VIRTQ_DESC_F_WRITE, // device writes to this buffer
         next: 0xFFFF,              // terminator
     });
@@ -4197,8 +4199,12 @@ unsafe fn virtio_blk_read_sector(sector: u64, buf: &mut [u8]) -> bool {
             for i in 0..used_idx {
                 let entry = (*used_base).ring[i];
                 if entry.id == 0 {
-                    // Descriptor 0 completed
-                    if entry.len as u32 == VIRTIO_BLK_S_OK {
+                    // Descriptor 0 completed. Read the 1-byte status the device
+                    // writes after the sector data (VirtIO block spec: status
+                    // byte follows the data in the device-writable buffer).
+                    let status_ptr = (BLK_DATA_BUFFER + VIRTIO_BLK_SECTOR_SIZE as u64) as *const u8;
+                    let status = read_unaligned(status_ptr);
+                    if status == VIRTIO_BLK_S_OK as u8 {
                         // Copy data from data buffer to caller's buffer
                         let data_ptr = BLK_DATA_BUFFER as *const u8;
                         for i in 0..VIRTIO_BLK_SECTOR_SIZE {
@@ -4255,11 +4261,12 @@ unsafe fn virtio_blk_write_sector(sector: u64, buf: &[u8]) -> bool {
         next: 1,
     });
 
-    // Descriptor 1: data buffer (device reads data from it for WRITE)
+    // Descriptor 1: data buffer (device reads data from it for WRITE, then
+    // writes the 1-byte status after the data)
     let d1 = desc_base.add(1);
     d1.write(VirtioDesc {
         addr: BLK_DATA_BUFFER,
-        len: VIRTIO_BLK_SECTOR_SIZE as u32,
+        len: BLK_DATA_BUFFER_SIZE as u32,
         flags: 0, // device reads from this buffer (default direction)
         next: 0xFFFF,
     });
@@ -4286,7 +4293,9 @@ unsafe fn virtio_blk_write_sector(sector: u64, buf: &[u8]) -> bool {
             for i in 0..used_idx {
                 let entry = (*used_base).ring[i];
                 if entry.id == 0 {
-                    if entry.len as u32 == VIRTIO_BLK_S_OK {
+                    let status_ptr = (BLK_DATA_BUFFER + VIRTIO_BLK_SECTOR_SIZE as u64) as *const u8;
+                    let status = read_unaligned(status_ptr);
+                    if status == VIRTIO_BLK_S_OK as u8 {
                         return true;
                     } else {
                         sbi_console_write(b"VirtIO block write: Device error\n");
@@ -4682,7 +4691,7 @@ unsafe fn virtio_net_send(buf: &[u8]) -> bool {
         None => return false,
     };
 
-    if buf.len() > NET_TX_BUF_SIZE {
+    if buf.len() > NET_TX_BUF_SIZE - VIRTIO_NET_HDR_LEN {
         sbi_console_write(b"VirtIO net send: Packet too large\n");
         return false;
     }
@@ -4693,18 +4702,23 @@ unsafe fn virtio_net_send(buf: &[u8]) -> bool {
         tx_queue.used_idx += 1;
     }
 
-    // Copy packet data into the transmit buffer.
+    // Write the 12-byte virtio_net_hdr (all zeros: no GSO, no checksum offload),
+    // then the Ethernet frame after it. The device strips the hdr and transmits
+    // the frame on the network.
     let tx_buf_base = NET_TX_BUF_BASE as *mut u8;
+    for i in 0..VIRTIO_NET_HDR_LEN {
+        write_unaligned(tx_buf_base.add(i), 0);
+    }
     for i in 0..buf.len() {
-        write_unaligned(tx_buf_base.add(i), buf[i]);
+        write_unaligned(tx_buf_base.add(VIRTIO_NET_HDR_LEN + i), buf[i]);
     }
 
-    // Descriptor 0: the device reads from this buffer (not WRITE).
+    // Descriptor 0: hdr + frame; the device reads from this buffer.
     let desc_base = tx_queue.desc_table;
     let d0 = desc_base.add(0);
     d0.write(VirtioDesc {
         addr: NET_TX_BUF_BASE,
-        len: buf.len() as u32,
+        len: (VIRTIO_NET_HDR_LEN + buf.len()) as u32,
         flags: 0,
         next: 0xFFFF,
     });
@@ -4783,6 +4797,9 @@ unsafe fn virtio_net_recv(buf: &mut [u8]) -> usize {
         (*avail).ring[slot] = desc_id as u16;
         (*avail).idx = ((*avail).idx + 1) as u16;
         rx_queue.avail_idx = (*avail).idx;
+
+        // Return one frame per call; the caller loops to drain more.
+        break;
     }
 
     frame_len
