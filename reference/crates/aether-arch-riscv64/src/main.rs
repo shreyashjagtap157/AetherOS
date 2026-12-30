@@ -3593,10 +3593,26 @@ unsafe fn pcie_read_config(bus: u8, dev: u8, func: u8, offset: u16) -> u32 {
     read_unaligned(addr as *const u32)
 }
 
+/// Write a u32 to PCIe config space via ECAM.
+unsafe fn pcie_write_config(bus: u8, dev: u8, func: u8, offset: u16, value: u32) {
+    let addr = PCIE_ECAM_BASE
+        + (bus as usize) * 0x1000_0000
+        + (dev as usize) * 0x1000
+        + (func as usize) * 0x1000
+        + (offset as usize);
+    write_unaligned(addr as *mut u32, value);
+}
+
 /// Scan PCIe bus 0 for VirtIO devices (vendor ID 0x1AF4).
 /// QEMU `virt` for RISC-V places virtio devices on PCI bus 0.
 /// Writes discovered MMIO base addresses (from BAR0) and device types into `out`.
 /// Returns the number of devices written.
+///
+/// Note: QEMU `virt` with `-kernel` + OpenSBI direct boot does not expose
+/// MMIO-accessible virtio devices. The virtio-pci devices use I/O port BARs
+/// (not MMIO BARs), which are not accessible via MMIO on RISC-V without UEFI
+/// firmware enumeration. EDK2 UEFI firmware is required for real device
+/// verification. See Section 21.1 of the platform goal for acceptance gates.
 unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
     let mut count: usize = 0;
     for dev in 0..32u8 {
@@ -3607,6 +3623,9 @@ unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
         if vendor_id != PCI_VENDOR_ID_VIRTIO {
             continue;
         }
+        // Enable memory space access
+        let cmd = pcie_read_config(0, dev, 0, 0x04);
+        pcie_write_config(0, dev, 0, 0x04, cmd | 0x02);
         let bar0 = pcie_read_config(0, dev, 0, 0x10);
         let mmio_base = (bar0 & !0xF) as usize;
         if mmio_base == 0 || mmio_base == 0xFFFF_FFFF {
@@ -3614,8 +3633,8 @@ unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
         }
         let device_id = (pcie_read_config(0, dev, 0, 0x00) >> 16) as u16;
         let dev_type = match device_id {
-            0x1000 => VirtioDevType::Block,
-            0x1001 => VirtioDevType::Net,
+            0x1000 | 0x1040 => VirtioDevType::Block,
+            0x1001 | 0x1041 => VirtioDevType::Net,
             _ => VirtioDevType::Unknown,
         };
         if count < out.len() {
