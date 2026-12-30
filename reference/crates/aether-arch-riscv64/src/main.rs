@@ -3604,17 +3604,13 @@ unsafe fn pcie_write_config(bus: u8, dev: u8, func: u8, offset: u16, value: u32)
 }
 
 /// Scan PCIe bus 0 for VirtIO devices (vendor ID 0x1AF4).
-/// QEMU `virt` for RISC-V places virtio devices on PCI bus 0.
-/// Writes discovered MMIO base addresses (from BAR0) and device types into `out`.
-/// Returns the number of devices written.
-///
-/// Note: QEMU `virt` with `-kernel` + OpenSBI direct boot does not expose
-/// MMIO-accessible virtio devices. The virtio-pci devices use I/O port BARs
-/// (not MMIO BARs), which are not accessible via MMIO on RISC-V without UEFI
-/// firmware enumeration. EDK2 UEFI firmware is required for real device
-/// verification. See Section 21.1 of the platform goal for acceptance gates.
+/// QEMU `virt` for RISC-V places virtio devices on PCI bus 0 with I/O port BARs.
+/// We manually program BAR0 with an MMIO address so the device becomes accessible
+/// via MMIO. BAR0 is writable on PCI; writing an MMIO base address makes the
+/// device respond at that address.
 unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
     let mut count: usize = 0;
+    let mut mmio_base: usize = 0x1000_1000; // Start MMIO assignments at 0x10001000
     for dev in 0..32u8 {
         let vendor_id = pcie_read_config(0, dev, 0, 0x00) as u16;
         if vendor_id == 0xFFFF || vendor_id == 0x0000 {
@@ -3623,12 +3619,23 @@ unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
         if vendor_id != PCI_VENDOR_ID_VIRTIO {
             continue;
         }
-        // Enable memory space access
+        // Enable memory space access in PCI COMMAND register
         let cmd = pcie_read_config(0, dev, 0, 0x04);
         pcie_write_config(0, dev, 0, 0x04, cmd | 0x02);
-        let bar0 = pcie_read_config(0, dev, 0, 0x10);
-        let mmio_base = (bar0 & !0xF) as usize;
-        if mmio_base == 0 || mmio_base == 0xFFFF_FFFF {
+        // Assign an MMIO base address to BAR0 and write it
+        pcie_write_config(0, dev, 0, 0x10, mmio_base as u32);
+        let written = pcie_read_config(0, dev, 0, 0x10);
+        let mmio_addr = (written & !0xF) as usize;
+        if mmio_addr == 0 || mmio_addr == 0xFFFF_FFFF {
+            continue;
+        }
+        // Read the VirtIO magic register to verify device responds
+        let magic = mmio_read_at(mmio_addr, VIRTIO_MMIO_MAGIC_VALUE);
+        if magic != VIRTIO_CONFIG_MAGIC {
+            continue;
+        }
+        let version = mmio_read_at(mmio_addr, VIRTIO_MMIO_VERSION);
+        if version != VIRTIO_CONFIG_VERSION {
             continue;
         }
         let device_id = (pcie_read_config(0, dev, 0, 0x00) >> 16) as u16;
@@ -3638,9 +3645,10 @@ unsafe fn pcie_scan_virtio(out: &mut [(usize, VirtioDevType)]) -> usize {
             _ => VirtioDevType::Unknown,
         };
         if count < out.len() {
-            out[count] = (mmio_base, dev_type);
+            out[count] = (mmio_addr, dev_type);
             count += 1;
         }
+        mmio_base += 0x1000; // Next device gets next 4KiB MMIO page
     }
     count
 }
