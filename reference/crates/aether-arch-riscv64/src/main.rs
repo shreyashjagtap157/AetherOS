@@ -3437,10 +3437,6 @@ pub extern "C" fn start() -> ! {
         TASKS[1].satp = userland_aspace(1, TASKS[1].mem_base, TASKS[1].mem_size);
     }
 
-    if net_init() {
-        sbi_console_write(b"virtio-net initialized\n");
-    }
-
     // Measured boot: compute SHA-256 digest of kernel identity marker
     let _boot_measurement = aether_crypto::sha256(b"AetherOS-RV64-Sv39-v1");
     sbi_console_write(b"measured-boot sha256 ok\n");
